@@ -558,7 +558,7 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
           }
         />
         <div className="stations-map-page__layout">
-          <main className="stations-main">
+          <main className={platformEditorOpen ? 'stations-main station-platform-editor-open' : 'stations-main'}>
             {shouldGateAllNetworks ? (
               <MapLiteModeGate
                 onSelectNetwork={handleNetworkViewChange}

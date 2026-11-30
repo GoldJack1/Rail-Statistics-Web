@@ -9,13 +9,32 @@
 .station-platform-editor__map {
   flex: 1;
   min-width: 0;
+  height: 100%;
+  min-height: calc(100dvh - 11rem);
+}
+
+.station-platform-editor--immersive {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+}
+
+.station-platform-editor:fullscreen .station-platform-editor__map,
+.station-platform-editor--immersive .station-platform-editor__map {
+  min-height: 0;
+}
+
+@media (max-width: 639px) {
+  .station-platform-editor__map {
+    min-height: calc(100dvh - 14rem);
+  }
 }
 
 .station-platform-editor__panel {
   position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 2;
+  top: 64px;
+  right: 12px;
+  z-index: 1200;
   width: min(300px, calc(100% - 24px));
   max-height: calc(100% - 24px);
   overflow: auto;
@@ -30,8 +49,7 @@
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
 }
 
-.station-platform-editor__hint,
-.station-platform-editor__credit {
+.station-platform-editor__hint {
   opacity: 0.7;
   font-size: 12px;
 }
@@ -95,4 +113,8 @@
   color: #fff;
   font-weight: 600;
   cursor: pointer;
+}
+
+.stations-map-page.stations-page .stations-main.station-platform-editor-open {
+  min-height: calc(100dvh - 11rem);
 }

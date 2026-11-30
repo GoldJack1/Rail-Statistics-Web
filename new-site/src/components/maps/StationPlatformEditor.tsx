@@ -1,20 +1,28 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { CornersIn, CornersOut, Minus, Plus, Stack } from '@phosphor-icons/react'
 import * as maplibregl from 'maplibre-gl'
 import type { Map as MapLibreMap } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import { BUTCircleButton } from '../buttons'
+import { SidePane } from '../darwin/SidePane/SidePane'
 import { ensurePmtiles } from '../darwin/ServiceJourneyMap/ServiceTracksMap'
 import { ensureOrmSmoothProtocol } from '../../utils/ormSmoothTiles'
 import { fetchDarwin } from '../../utils/darwinReadyFetch'
 import {
   canonicalTracksBasemap,
   OPENRAILWAYMAP_MAX_ZOOM,
+  tracksBasemapCredit,
   tracksMapStyle,
+  TRACKS_BASEMAP_GROUPS,
   TRACKS_RAIL_CREDIT,
   type TracksBasemap,
 } from '../../utils/tracksDarkStyle'
 import { isLocalDevLoginBypassEnabled } from '../../utils/localDevFlags'
+import '../darwin/ServiceJourneyMap/ServiceJourneyMap.css'
+import './MapZoomControls.css'
 import './StationPlatformEditor.css'
 
 const BASEMAP_KEY = 'rs.service-map.basemap'
@@ -64,7 +72,15 @@ export default function StationPlatformEditor({
   onClose: () => void
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const shellRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
+  const [mapReady, setMapReady] = useState<MapLibreMap | null>(null)
+  const [zoom, setZoom] = useState(17)
+  const [basemap, setBasemap] = useState<TracksBasemap>(storedBasemap)
+  const basemapRef = useRef(basemap)
+  const [layersOpen, setLayersOpen] = useState(false)
+  const [immersive, setImmersive] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
   const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map())
   const [platforms, setPlatforms] = useState<Platform[]>([])
   const [loading, setLoading] = useState(true)
@@ -99,7 +115,7 @@ export default function StationPlatformEditor({
     ensureOrmSmoothProtocol()
     const map = new maplibregl.Map({
       container,
-      style: tracksMapStyle(storedBasemap(), true),
+      style: tracksMapStyle(basemapRef.current, true),
       center: [station.longitude, station.latitude],
       zoom: 17,
       minZoom: 4,
@@ -108,8 +124,9 @@ export default function StationPlatformEditor({
       attributionControl: false,
       fadeDuration: 0,
     })
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
+    map.on('zoom', () => setZoom(map.getZoom()))
     mapRef.current = map
+    setMapReady(map)
     const controller = new AbortController()
     const markers = markersRef.current
     void (async () => {
@@ -144,8 +161,40 @@ export default function StationPlatformEditor({
       markers.clear()
       map.remove()
       mapRef.current = null
+      setMapReady(null)
     }
   }, [station.latitude, station.longitude, addMarker])
+
+  useEffect(() => {
+    basemapRef.current = basemap
+    const map = mapRef.current
+    if (map) map.setStyle(tracksMapStyle(basemap, true))
+  }, [basemap])
+
+  useEffect(() => {
+    const onChange = () => setFullscreen(document.fullscreenElement === shellRef.current)
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
+
+  useEffect(() => {
+    mapRef.current?.resize()
+  }, [fullscreen, immersive])
+
+  const toggleFullscreen = () => {
+    const shell = shellRef.current
+    if (!shell) return
+    if (document.fullscreenElement === shell || immersive) {
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+      setImmersive(false)
+      return
+    }
+    if (typeof shell.requestFullscreen !== 'function') {
+      setImmersive(true)
+      return
+    }
+    void shell.requestFullscreen().catch(() => setImmersive(true))
+  }
 
   const addPlatform = () => {
     const ref = newRef.trim().toUpperCase().replace(/^PLATFORM\s+/, '')
@@ -196,8 +245,82 @@ export default function StationPlatformEditor({
   const changed = platforms.filter((item) => item.changed).length
 
   return (
-    <div className="station-platform-editor" role="dialog" aria-label={`Edit platforms at ${station.name}`}>
-      <div ref={containerRef} className="station-platform-editor__map" />
+    <div ref={shellRef} className={immersive ? 'station-platform-editor station-platform-editor--immersive' : 'station-platform-editor'} role="dialog" aria-label={`Edit platforms at ${station.name}`}>
+      <div ref={containerRef} className="svc-journey-map__canvas svc-journey-map__canvas--tracks station-platform-editor__map" />
+      <SidePane open={layersOpen} title="Map style" onClose={() => setLayersOpen(false)}>
+        {TRACKS_BASEMAP_GROUPS.map((group) => (
+          <section key={group.title} className="svc-journey-map__layer-group" aria-label={group.title}>
+            <h3 className="svc-journey-map__layer-title">{group.title}</h3>
+            <div className="svc-journey-map__layer-grid" role="radiogroup" aria-label={group.title}>
+              {group.styles.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={basemap === item.id}
+                  className={basemap === item.id ? 'svc-journey-map__layer-option svc-journey-map__layer-option--on' : 'svc-journey-map__layer-option'}
+                  onClick={() => {
+                    try {
+                      localStorage.setItem(BASEMAP_KEY, item.id)
+                    } catch {
+                      /* The choice still applies for this visit. */
+                    }
+                    setBasemap(item.id)
+                    setLayersOpen(false)
+                  }}
+                >
+                  <img className="svc-journey-map__layer-swatch" src={`/map-styles/${item.id}.jpg`} alt="" />
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
+      </SidePane>
+      {mapReady
+        ? createPortal(
+            <>
+              <div className="map-zoom-control">
+                <BUTCircleButton
+                  type="button"
+                  ariaLabel="Zoom in"
+                  icon={<Plus size={16} weight="bold" aria-hidden />}
+                  disabled={zoom >= mapReady.getMaxZoom()}
+                  onClick={() => mapReady.zoomIn()}
+                />
+                <BUTCircleButton
+                  type="button"
+                  ariaLabel="Zoom out"
+                  icon={<Minus size={16} weight="bold" aria-hidden />}
+                  disabled={zoom <= mapReady.getMinZoom()}
+                  onClick={() => mapReady.zoomOut()}
+                />
+                <div className="svc-journey-map__layer">
+                  <BUTCircleButton
+                    type="button"
+                    ariaLabel="Map style"
+                    pressed={layersOpen}
+                    instantAction
+                    icon={<Stack size={16} weight="bold" aria-hidden />}
+                    onClick={() => setLayersOpen(true)}
+                  />
+                </div>
+              </div>
+              <p className="svc-journey-map__imagery">
+                {[tracksBasemapCredit(basemap), TRACKS_RAIL_CREDIT].filter(Boolean).join('\n')}
+              </p>
+              <div className="svc-journey-map__fullscreen">
+                <BUTCircleButton
+                  type="button"
+                  ariaLabel={fullscreen || immersive ? 'Exit full screen' : 'Full screen'}
+                  icon={fullscreen || immersive ? <CornersIn size={16} weight="bold" aria-hidden /> : <CornersOut size={16} weight="bold" aria-hidden />}
+                  onClick={toggleFullscreen}
+                />
+              </div>
+            </>,
+            mapReady.getContainer(),
+          )
+        : null}
       <div className="station-platform-editor__panel">
         <strong>{station.name} platforms</strong>
         <span className="station-platform-editor__hint">
@@ -234,7 +357,6 @@ export default function StationPlatformEditor({
           </button>
           <button type="button" onClick={onClose}>Close</button>
         </span>
-        <span className="station-platform-editor__credit">{TRACKS_RAIL_CREDIT}</span>
       </div>
     </div>
   )
