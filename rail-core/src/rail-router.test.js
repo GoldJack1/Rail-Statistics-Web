@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildNetwork, routeOnNetwork } from "./rail-router.js";
+
+const lat = 53.8;
+const apart = 0.00004; // about 4.5 m
+const west = -1.5;
+const east = -1.49;
+const mid = -1.495;
+
+function metres(path) {
+  let m = 0;
+  for (let i = 1; i < path.length; i++) m += Math.hypot((path[i][0] - path[i - 1][0]) * 111320, (path[i][1] - path[i - 1][1]) * 66000);
+  return m;
+}
+
+// Two running lines 4.5 m apart, joined only by a crossover near the east end. Both lines run on past it.
+const far = east + 0.001;
+const crossover = () => [
+  [[west, lat], [mid, lat], [east + 0.0004, lat], [far, lat]],
+  [[west, lat + apart], [mid, lat + apart], [east, lat + apart], [far, lat + apart]],
+  [[east - 0.0004, lat], [east, lat + apart]],
+];
+
+test("a train stays on its track and changes only at a crossover", () => {
+  const net = buildNetwork(crossover());
+  // The crossover starts on the lower line between two of its points: a T-junction, so it joins.
+  const path = routeOnNetwork(net, [lat, west], [lat + apart, far]);
+  assert.ok(path, "a route exists over the crossover");
+  const lengthM = metres(path);
+  assert.ok(lengthM > 700 && lengthM < 900, `it runs along, crosses at the junction and runs on: ${Math.round(lengthM)} m`);
+  const at = (la, lo) => path.some((q) => Math.abs(q[0] - la) < 1e-6 && Math.abs(q[1] - lo) < 1e-6);
+  assert.ok(at(lat, east - 0.0004) && at(lat + apart, east), "it goes by the two ends of the crossover");
+});
+
+test("a change of track that would need a reversal has no route", () => {
+  const net = buildNetwork(crossover());
+  // From the west end of the lower line to the west end of the upper: the crossover would send the train east.
+  assert.equal(routeOnNetwork(net, [lat, west], [lat + apart, west]), null);
+});
+
+test("with no crossover the two lines are separate and there is no route between them", () => {
+  const net = buildNetwork(crossover().slice(0, 2));
+  assert.equal(routeOnNetwork(net, [lat, west], [lat + apart, far]), null);
+});
+
+test("a line ending a metre short of another is joined to it", () => {
+  const main = [[west, lat], [east, lat]];
+  const branch = [[mid, lat + 0.00005], [mid, lat + 0.000009]]; // ends about 1 m above the main line
+  const net = buildNetwork([main, branch]);
+  const path = routeOnNetwork(net, [lat + 0.00005, mid], [lat, west]);
+  assert.ok(path, "the branch reaches the main line");
+});
+
+test("a train cannot turn sharply back on itself at a point", () => {
+  // A Y: from the stem, either arm. Arm to arm would be a reversal.
+  const stem = [[west, lat], [mid, lat]];
+  const armUp = [[mid, lat], [east, lat + 0.0004]];
+  const armDown = [[mid, lat], [east, lat - 0.0004]];
+  const net = buildNetwork([stem, armUp, armDown]);
+  assert.ok(routeOnNetwork(net, [lat, west], [lat + 0.0004, east]));
+  assert.ok(routeOnNetwork(net, [lat, west], [lat - 0.0004, east]));
+  assert.equal(routeOnNetwork(net, [lat + 0.0004, east - 0.0001], [lat - 0.0004, east - 0.0001]), null);
+});
+
+test("both points on the same piece of track route along it", () => {
+  const net = buildNetwork([[[west, lat], [east, lat]]]);
+  const path = routeOnNetwork(net, [lat, -1.498], [lat, -1.492]);
+  assert.equal(path.length, 2);
+  assert.ok(metres(path) > 300 && metres(path) < 500);
+});
+
+test("a point on the track beside is not used, but a relaxed retry may use it for an end", () => {
+  const net = buildNetwork(crossover());
+  // A start on the lower line and an end 4.5 m away on the upper line, west of any crossover: no route.
+  assert.equal(routeOnNetwork(net, [lat, west], [lat + apart, mid]), null);
+  // An end 9 m above the upper line is nearest the upper line only; the lower line is not an alternative.
+  const above = routeOnNetwork(net, [lat, west], [lat + apart * 3, far], {});
+  assert.ok(above, "it reaches the upper line past the crossover");
+  // Relaxed, a point between the two lines may use the nearer one that can be reached.
+  const between = routeOnNetwork(net, [lat, west], [lat + apart * 0.6, mid], { relaxed: true });
+  assert.ok(between, "relaxed, the end finds a reachable track");
+});

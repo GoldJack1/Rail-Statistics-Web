@@ -17,7 +17,8 @@ import { platformCoordsFor } from "./quai-platforms.js";
 import { gateCrossing } from "./gate-crossing.js";
 import { gatesForRoute, viasForRoute } from "./marker-overrides.js";
 import { readPlatformRules } from "./platform-rules.js";
-import { importedRailLines, routeLegOnGraph } from "./passenger-rail.js";
+import { importedRailLines } from "./passenger-rail.js";
+import { routeLegOnGraph } from "./rail-router.js";
 import { appliesTo, editedPairs, overrideLines, trackOverridesStamp } from "./track-overrides.js";
 import { substituteEdited } from "./edited-geometry.js";
 
@@ -754,16 +755,26 @@ function legAllowance(direct) {
  * must be found and sensible, or the whole answer is null and the public router is asked instead.
  * Off unless OWN_RAIL_ROUTING is set, so it can be tried on one install first.
  */
-export async function ownRailRoute(points, onGraph = routeLegOnGraph) {
+export async function ownRailRoute(points, onGraph = routeLegOnGraph, options = {}) {
   const legs = [];
   let from = 0;
   for (let i = 1; i < points.length; i++) {
-    const leg = await onGraph(points[from], points[i]);
-    let along = 0;
-    if (leg) for (let k = 1; k < leg.length; k++) along += metresBetween(leg[k - 1], leg[k]);
-    const direct = metresBetween(points[from], points[i]);
-    // A route far longer than the way between its ends has gone round, not along.
-    const sensible = leg && leg.length >= 2 && along <= legAllowance(direct);
+    const attempt = async (relaxed) => {
+      const leg = await onGraph(points[from], points[i], { ...options, relaxed });
+      let along = 0;
+      if (leg) for (let k = 1; k < leg.length; k++) along += metresBetween(leg[k - 1], leg[k]);
+      const direct = metresBetween(points[from], points[i]);
+      // A route far longer than the way between its ends has gone round, not along.
+      return { leg, along, direct, sensible: !!leg && leg.length >= 2 && along <= legAllowance(direct) };
+    };
+    let result = await attempt(false);
+    // The first or last stop of a service must be reached. If its own track cannot be, the nearest track that can is used.
+    const isEnd = from === 0 || i === points.length - 1;
+    if (!result.sensible && isEnd) {
+      const relaxed = await attempt(true);
+      if (relaxed.sensible) result = relaxed;
+    }
+    const { leg, along, direct, sensible } = result;
     if (sensible) {
       legs.push(leg);
       from = i;
@@ -788,7 +799,10 @@ export async function ownRailRoute(points, onGraph = routeLegOnGraph) {
 export async function requestRailRoute(points, options = {}) {
   if (points.length < 2) return null;
   if (/^(1|true|yes)$/i.test(String(process.env.OWN_RAIL_ROUTING || "").trim())) {
-    const own = await ownRailRoute(points).catch(() => null);
+    const own = await ownRailRoute(points, undefined, { tiplocs: options.tiplocs }).catch((error) => {
+      console.warn("own rail route", error instanceof Error ? error.message : error);
+      return null;
+    });
     if (own) return own;
     console.log(`own rail route missed for ${points.length} points, the public router is used`);
   }

@@ -92,6 +92,37 @@ export function effectiveLines(baseLines) {
 }
 
 /**
+ * The lines a service calling or passing `tiplocs` runs on: as effectiveLines, but a hand edit limited
+ * to certain TIPLOCs is left out unless the service meets one of them.
+ */
+export function effectiveLinesFor(baseLines, tiplocs) {
+  const { added, edited, hidden } = readBody();
+  const gone = new Set(hidden);
+  const out = [];
+  for (const line of baseLines) {
+    const id = lineId(line);
+    if (gone.has(id)) continue;
+    const edit = edited[id];
+    const swap = edit && Array.isArray(edit.points) && edit.points.length >= 2 && appliesTo(edit, tiplocs);
+    out.push(swap ? toLonLat(edit.points) : line);
+  }
+  for (const item of Object.values(added)) {
+    if (Array.isArray(item?.points) && item.points.length >= 2 && appliesTo(item, tiplocs)) out.push(toLonLat(item.points));
+  }
+  return out;
+}
+
+/** Names the set of limited hand edits that apply to these TIPLOCs, so a network built for it can be kept. */
+export function restrictedKey(tiplocs) {
+  const { added, edited } = readBody();
+  const ids = [];
+  for (const [id, item] of [...Object.entries(added), ...Object.entries(edited)]) {
+    if (Array.isArray(item?.only) && item.only.length && appliesTo(item, tiplocs)) ids.push(id);
+  }
+  return ids.sort().join(",");
+}
+
+/**
  * The hand-drawn and reshaped lines for the maps to draw, as `[lat, lng]` points, and `masks`: the
  * imported lines they replace or that were hidden, for the maps to take out of their tiles.
  */

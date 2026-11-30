@@ -1,0 +1,528 @@
+/**
+ * The rail router, built the way OpenRailRouting works. The network is our own rail geometry with the
+ * hand edits in. A line joins another only at a point they share, or where one line's end lands on the
+ * other (a T-junction). Between those points a train stays on its track: it never steps across to the
+ * track beside it, and it cannot turn back on itself. A route is the shortest way along the track
+ * between two points.
+ *
+ * Lines are `[[lng, lat], …]`. A route is `[[lat, lng], …]`.
+ */
+import { effectiveLinesFor, restrictedKey, trackOverridesStamp } from "./track-overrides.js";
+import { importedRailLines } from "./passenger-rail.js";
+
+const M_PER_DEG = 111_320;
+/** A line's loose end this close to another line is joined to it. */
+const SNAP_M = 2;
+/** A loose end whose own heading meets another line within this far is joined to it too. */
+const REACH_M = 6;
+/** The sharpest turn a train can make at a point. */
+const MAX_TURN = (100 * Math.PI) / 180;
+/** Cells for finding the nearest track, about 45 m. */
+const GRID = 0.0004;
+/**
+ * A point is placed on the nearest track. Another track only counts when it is about as near, so a point
+ * that sits exactly between two tracks may use either. A point never moves to the track beside it.
+ */
+const ALTERNATIVE_M = 3;
+/** For the first or last stop of a service, when its own track cannot be reached: the nearest track that can be. */
+const RELAXED_M = 15;
+const MAX_CHOICES = 6;
+/** Each metre a point sits away from the track costs this many metres of route. */
+const OFFSET_WEIGHT = 20;
+const SEARCH_M = [60, 300, 1500];
+
+const r6 = (n) => Math.round(n * 1e6) / 1e6;
+/** One number for a point on the 1e-6 grid. */
+const pointKey = (p) => (Math.round(p[0] * 1e6) + 10_000_000) * 100_000_000 + Math.round(p[1] * 1e6);
+/** One number for a cell of the grid. */
+const cellKey = (x, y) => (x + 100_000) * 1_000_000 + y;
+
+function metres(aLat, aLng, bLat, bLng) {
+  const dy = (bLat - aLat) * M_PER_DEG;
+  const dx = (bLng - aLng) * M_PER_DEG * Math.cos(((aLat + bLat) / 2) * (Math.PI / 180));
+  return Math.hypot(dx, dy);
+}
+
+function angleBetween(h1, h2) {
+  let d = Math.abs(h2 - h1);
+  if (d > Math.PI) d = 2 * Math.PI - d;
+  return d;
+}
+
+/** Items by grid cell, kept as plain number lists so a million of them cost little to build. */
+class CellIndex {
+  constructor() {
+    this.head = new Map();
+    this.a = [];
+    this.b = [];
+    this.next = [];
+  }
+  add(key, a, b = 0) {
+    const at = this.a.length;
+    this.a.push(a);
+    this.b.push(b);
+    this.next.push(this.head.get(key) ?? -1);
+    this.head.set(key, at);
+  }
+  /** Calls fn(a, b) for each item in a cell. */
+  each(key, fn) {
+    for (let at = this.head.get(key) ?? -1; at !== -1; at = this.next[at]) fn(this.a[at], this.b[at]);
+  }
+}
+
+/** Copies of the lines on a 1e-6 grid, with repeated points taken out. */
+function cleanLines(lines) {
+  const out = [];
+  for (const line of lines) {
+    const coords = [];
+    for (const point of line) {
+      const p = [r6(point[0]), r6(point[1])];
+      const last = coords[coords.length - 1];
+      if (last && last[0] === p[0] && last[1] === p[1]) continue;
+      coords.push(p);
+    }
+    if (coords.length >= 2) out.push(coords);
+  }
+  return out;
+}
+
+/**
+ * A branch or crossover often ends a metre or so short of the track it joins. Its end moves onto that
+ * track, and the track gets a point there. Ends that already meet another line are left alone.
+ */
+function joinLooseEnds(lines) {
+  const used = new Map();
+  for (const line of lines) for (const key of new Set(line.map(pointKey))) used.set(key, (used.get(key) || 0) + 1);
+  const cell = (lng, lat) => cellKey(Math.floor(lng / GRID), Math.floor(lat / GRID));
+  // Only the cells beside a loose end are indexed.
+  const wanted = new Set();
+  const looseEnds = [];
+  lines.forEach((coords, way) => {
+    for (const end of [0, coords.length - 1]) {
+      const p = coords[end];
+      if (used.get(pointKey(p)) > 1) continue;
+      looseEnds.push([way, end]);
+      const cx = Math.floor(p[0] / GRID);
+      const cy = Math.floor(p[1] / GRID);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) wanted.add(cellKey(cx + dx, cy + dy));
+    }
+  });
+  const grid = new CellIndex();
+  lines.forEach((coords, way) => {
+    for (let i = 1; i < coords.length; i++) {
+      const a = coords[i - 1];
+      const b = coords[i];
+      const x0 = Math.floor(Math.min(a[0], b[0]) / GRID);
+      const x1 = Math.floor(Math.max(a[0], b[0]) / GRID);
+      const y0 = Math.floor(Math.min(a[1], b[1]) / GRID);
+      const y1 = Math.floor(Math.max(a[1], b[1]) / GRID);
+      for (let x = x0; x <= x1; x++) {
+        for (let y = y0; y <= y1; y++) {
+          const key = cellKey(x, y);
+          if (wanted.has(key)) grid.add(key, way, i);
+        }
+      }
+    }
+  });
+  const inserts = new Map();
+  for (const [way, end] of looseEnds) {
+    const coords = lines[way];
+    const p = coords[end];
+    const cos = Math.cos((p[1] * Math.PI) / 180);
+    const before = coords[end === 0 ? 1 : coords.length - 2];
+    let hx = (p[0] - before[0]) * cos * M_PER_DEG;
+    let hy = (p[1] - before[1]) * M_PER_DEG;
+    const hl = Math.hypot(hx, hy) || 1;
+    hx /= hl;
+    hy /= hl;
+    let best = null;
+    const consider = (other, i) => {
+      if (other === way) return;
+      const a = lines[other][i - 1];
+      const b = lines[other][i];
+      const sx = (b[0] - a[0]) * cos * M_PER_DEG;
+      const sy = (b[1] - a[1]) * M_PER_DEG;
+      const len2 = sx * sx + sy * sy;
+      if (len2 === 0) return;
+      const px = (p[0] - a[0]) * cos * M_PER_DEG;
+      const py = (p[1] - a[1]) * M_PER_DEG;
+      const nearest = Math.max(0, Math.min(1, (px * sx + py * sy) / len2));
+      let t = nearest;
+      let d = Math.hypot(px - t * sx, py - t * sy);
+      // Following the end's heading meets the other line within REACH_M: p + s*h = a + t*s.
+      const cross = hx * sy - hy * sx;
+      if (Math.abs(cross) > 1e-9) {
+        const along = (px * sy - py * sx) / -cross;
+        const tt = (hx * py - hy * px) / cross;
+        if (along >= 0 && along <= REACH_M && tt >= 0 && tt <= 1 && along < d + 1e-9) {
+          d = along;
+          t = tt;
+        }
+      }
+      if (d > REACH_M || (d > SNAP_M && t === nearest)) return;
+      if (!best || d < best.d) best = { d, other, i, t, a, b, length: Math.sqrt(len2) };
+    };
+    for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) grid.each(cell(p[0] + dx * GRID, p[1] + dy * GRID), consider);
+    if (!best) continue;
+    let target;
+    const near = best.t * best.length;
+    if (near <= SNAP_M) target = best.a;
+    else if (best.length - near <= SNAP_M) target = best.b;
+    else {
+      target = [r6(best.a[0] + (best.b[0] - best.a[0]) * best.t), r6(best.a[1] + (best.b[1] - best.a[1]) * best.t)];
+      let list = inserts.get(best.other);
+      if (!list) inserts.set(best.other, (list = []));
+      list.push([best.i, target]);
+    }
+    coords[end] = target;
+  }
+  for (const [way, items] of inserts) {
+    items.sort((x, y) => y[0] - x[0]);
+    for (const [i, point] of items) lines[way].splice(i, 0, point);
+  }
+}
+
+/** The network a route is found on. */
+export function buildNetwork(rawLines) {
+  const lines = cleanLines(rawLines);
+  joinLooseEnds(lines);
+
+  const nodeIndex = new Map();
+  const lngs = [];
+  const lats = [];
+  const nodeAt = (p) => {
+    const key = pointKey(p);
+    let id = nodeIndex.get(key);
+    if (id === undefined) {
+      id = lngs.length;
+      nodeIndex.set(key, id);
+      lngs.push(p[0]);
+      lats.push(p[1]);
+    }
+    return id;
+  };
+  const from = [];
+  const to = [];
+  const seen = new Set();
+  for (const line of lines) {
+    let prev = nodeAt(line[0]);
+    for (let i = 1; i < line.length; i++) {
+      const id = nodeAt(line[i]);
+      if (id !== prev) {
+        const key = prev < id ? prev * 4_194_304 + id : id * 4_194_304 + prev;
+        if (!seen.has(key)) {
+          seen.add(key);
+          from.push(prev);
+          to.push(id);
+        }
+      }
+      prev = id;
+    }
+  }
+  const edges = from.length;
+  const length = new Float32Array(edges);
+  // Directed edge 2e runs from -> to, 2e + 1 runs to -> from.
+  const heading = new Float32Array(edges * 2);
+  for (let e = 0; e < edges; e++) {
+    const a = from[e];
+    const b = to[e];
+    length[e] = metres(lats[a], lngs[a], lats[b], lngs[b]);
+    const dy = (lats[b] - lats[a]) * M_PER_DEG;
+    const dx = (lngs[b] - lngs[a]) * M_PER_DEG * Math.cos(((lats[a] + lats[b]) / 2) * (Math.PI / 180));
+    heading[2 * e] = Math.atan2(dy, dx);
+    heading[2 * e + 1] = Math.atan2(-dy, -dx);
+  }
+  const nodes = lngs.length;
+  const outStart = new Uint32Array(nodes + 1);
+  for (let e = 0; e < edges; e++) {
+    outStart[from[e] + 1]++;
+    outStart[to[e] + 1]++;
+  }
+  for (let n = 0; n < nodes; n++) outStart[n + 1] += outStart[n];
+  const fill = outStart.slice(0, nodes);
+  const outEdge = new Int32Array(edges * 2);
+  for (let e = 0; e < edges; e++) {
+    outEdge[fill[from[e]]++] = 2 * e;
+    outEdge[fill[to[e]]++] = 2 * e + 1;
+  }
+
+  // Edges by cell, for finding the nearest track.
+  const grid = new CellIndex();
+  for (let e = 0; e < edges; e++) {
+    const x0 = Math.floor(Math.min(lngs[from[e]], lngs[to[e]]) / GRID);
+    const x1 = Math.floor(Math.max(lngs[from[e]], lngs[to[e]]) / GRID);
+    const y0 = Math.floor(Math.min(lats[from[e]], lats[to[e]]) / GRID);
+    const y1 = Math.floor(Math.max(lats[from[e]], lats[to[e]]) / GRID);
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) grid.add(cellKey(x, y), e);
+  }
+  return {
+    lngs: Float64Array.from(lngs),
+    lats: Float64Array.from(lats),
+    from: Int32Array.from(from),
+    to: Int32Array.from(to),
+    length,
+    heading,
+    outStart,
+    outEdge,
+    grid,
+    nodes,
+    edges,
+    // Scratch space the search reuses, with a stamp so it need not be cleared.
+    cost: new Float64Array(edges * 2),
+    prev: new Int32Array(edges * 2),
+    mark: new Uint32Array(edges * 2),
+    run: 0,
+  };
+}
+
+/** The tracks a point can be placed on: the nearest, and others a little further that the route may prefer. */
+function snapPoint(net, lat, lng, alternative = ALTERNATIVE_M) {
+  const cos = Math.cos((lat * Math.PI) / 180);
+  for (const radius of SEARCH_M) {
+    const cells = Math.ceil(radius / (GRID * M_PER_DEG * Math.min(1, cos + 0.0001))) + 0;
+    const cx = Math.floor(lng / GRID);
+    const cy = Math.floor(lat / GRID);
+    const found = new Map();
+    for (let x = cx - cells; x <= cx + cells; x++) {
+      for (let y = cy - cells; y <= cy + cells; y++) {
+        net.grid.each(cellKey(x, y), (e) => {
+          if (found.has(e)) return;
+          const a = net.from[e];
+          const b = net.to[e];
+          const ax = net.lngs[a];
+          const ay = net.lats[a];
+          const dx = (net.lngs[b] - ax) * cos * M_PER_DEG;
+          const dy = (net.lats[b] - ay) * M_PER_DEG;
+          const px = (lng - ax) * cos * M_PER_DEG;
+          const py = (lat - ay) * M_PER_DEG;
+          const len2 = dx * dx + dy * dy;
+          const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, (px * dx + py * dy) / len2));
+          found.set(e, { e, t, d: Math.hypot(px - t * dx, py - t * dy) });
+        });
+      }
+    }
+    const list = [...found.values()].filter((item) => item.d <= radius).sort((p, q) => p.d - q.d);
+    if (!list.length) continue;
+    const nearest = list[0].d;
+    const choices = list.filter((item) => item.d <= nearest + alternative).slice(0, MAX_CHOICES);
+    return choices.map((item) => {
+      const a = net.from[item.e];
+      const b = net.to[item.e];
+      return {
+        edge: item.e,
+        t: item.t,
+        extra: OFFSET_WEIGHT * item.d,
+        lat: net.lats[a] + (net.lats[b] - net.lats[a]) * item.t,
+        lng: net.lngs[a] + (net.lngs[b] - net.lngs[a]) * item.t,
+      };
+    });
+  }
+  return [];
+}
+
+class Heap {
+  constructor() {
+    this.keys = [];
+    this.items = [];
+  }
+  get size() {
+    return this.keys.length;
+  }
+  push(key, item) {
+    const keys = this.keys;
+    const items = this.items;
+    let i = keys.length;
+    keys.push(key);
+    items.push(item);
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (keys[parent] <= key) break;
+      keys[i] = keys[parent];
+      items[i] = items[parent];
+      i = parent;
+    }
+    keys[i] = key;
+    items[i] = item;
+  }
+  pop() {
+    const keys = this.keys;
+    const items = this.items;
+    const top = [keys[0], items[0]];
+    const key = keys.pop();
+    const item = items.pop();
+    const n = keys.length;
+    if (n > 0) {
+      let i = 0;
+      for (;;) {
+        let child = 2 * i + 1;
+        if (child >= n) break;
+        if (child + 1 < n && keys[child + 1] < keys[child]) child++;
+        if (keys[child] >= key) break;
+        keys[i] = keys[child];
+        items[i] = items[child];
+        i = child;
+      }
+      keys[i] = key;
+      items[i] = item;
+    }
+    return top;
+  }
+}
+
+/** The shortest way along the track between two points, as `[lat, lng]` points, or null. */
+export function routeOnNetwork(net, from, to, options = {}) {
+  if (!net || net.edges === 0) return null;
+  const alternative = options.relaxed ? RELAXED_M : ALTERNATIVE_M;
+  const starts = snapPoint(net, from[0], from[1], alternative);
+  const ends = snapPoint(net, to[0], to[1], alternative);
+  if (!starts.length || !ends.length) return null;
+
+  // Where a route may leave a point to reach the end: node -> the directed edges that run on to an end point.
+  const goalAt = new Map();
+  for (const end of ends) {
+    for (const dir of [0, 1]) {
+      const state = 2 * end.edge + dir;
+      const node = dir === 0 ? net.from[end.edge] : net.to[end.edge];
+      const partial = (dir === 0 ? end.t : 1 - end.t) * net.length[end.edge];
+      let list = goalAt.get(node);
+      if (!list) goalAt.set(node, (list = []));
+      list.push({ state, partial: partial + end.extra, end });
+    }
+  }
+
+  net.run++;
+  const run = net.run;
+  const heap = new Heap();
+  const startOf = new Map();
+  let best = Infinity;
+  let bestState = -1;
+  let bestEnd = null;
+  let bestStart = null;
+  let direct = null;
+  const aimLat = to[0];
+  const aimLng = to[1];
+  const guess = (node) => Math.max(0, metres(net.lats[node], net.lngs[node], aimLat, aimLng) - 80) * 0.9;
+
+  for (const start of starts) {
+    for (const end of ends) {
+      if (end.edge === start.edge) {
+        const cost = Math.abs(end.t - start.t) * net.length[start.edge] + start.extra + end.extra;
+        if (cost < best) {
+          best = cost;
+          direct = { start, end };
+          bestState = -2;
+        }
+      }
+    }
+    for (const dir of [0, 1]) {
+      const state = 2 * start.edge + dir;
+      const remaining = (dir === 0 ? 1 - start.t : start.t) * net.length[start.edge];
+      const cost = remaining + start.extra;
+      if (net.mark[state] === run && net.cost[state] <= cost) continue;
+      net.mark[state] = run;
+      net.cost[state] = cost;
+      net.prev[state] = -1;
+      startOf.set(state, start);
+      const node = dir === 0 ? net.to[start.edge] : net.from[start.edge];
+      heap.push(cost + guess(node), state);
+    }
+  }
+
+  while (heap.size) {
+    const [f, state] = heap.pop();
+    if (f >= best) break;
+    const g = net.cost[state];
+    const edge = state >> 1;
+    const node = state & 1 ? net.from[edge] : net.to[edge];
+    const arriving = net.heading[state];
+    if (f - guess(node) > g + 1e-6) continue;
+    for (const goal of goalAt.get(node) || []) {
+      if (goal.state === (state ^ 1)) continue;
+      if (angleBetween(arriving, net.heading[goal.state]) > MAX_TURN) continue;
+      const cost = g + goal.partial;
+      if (cost < best) {
+        best = cost;
+        bestState = state;
+        bestEnd = goal;
+        bestStart = null;
+        direct = null;
+      }
+    }
+    for (let k = net.outStart[node]; k < net.outStart[node + 1]; k++) {
+      const out = net.outEdge[k];
+      if (out === (state ^ 1)) continue;
+      if (angleBetween(arriving, net.heading[out]) > MAX_TURN) continue;
+      const cost = g + net.length[out >> 1];
+      if (net.mark[out] === run && net.cost[out] <= cost) continue;
+      net.mark[out] = run;
+      net.cost[out] = cost;
+      net.prev[out] = state;
+      const next = out & 1 ? net.from[out >> 1] : net.to[out >> 1];
+      heap.push(cost + guess(next), out);
+    }
+  }
+  if (!Number.isFinite(best)) return null;
+
+  if (direct) return [[direct.start.lat, direct.start.lng], [direct.end.lat, direct.end.lng]];
+  const states = [];
+  for (let s = bestState; s !== -1; s = net.prev[s]) states.push(s);
+  states.reverse();
+  const first = startOf.get(states[0]);
+  const path = [[first.lat, first.lng]];
+  for (const s of states) {
+    const e = s >> 1;
+    const node = s & 1 ? net.from[e] : net.to[e];
+    path.push([net.lats[node], net.lngs[node]]);
+  }
+  path.push([bestEnd.end.lat, bestEnd.end.lng]);
+  return path;
+}
+
+const networks = new Map();
+const building = new Map();
+let builtStamp = -1;
+
+/** The network for the hand edits that apply to a service calling or passing these TIPLOCs. */
+async function networkFor(tiplocs) {
+  const stamp = trackOverridesStamp();
+  if (stamp !== builtStamp) {
+    networks.clear();
+    builtStamp = stamp;
+  }
+  const key = restrictedKey(tiplocs);
+  const hit = networks.get(key);
+  if (hit) return hit;
+  let job = building.get(`${stamp}|${key}`);
+  if (!job) {
+    job = new Promise((resolve) => setTimeout(resolve, 0))
+      .then(() => {
+        const started = Date.now();
+        const lines = effectiveLinesFor(importedRailLines(), tiplocs);
+        const net = buildNetwork(lines);
+        console.log(`rail router network ${key || "base"}: ${lines.length} lines, ${net.nodes} points, ${Date.now() - started}ms`);
+        if (stamp === builtStamp) {
+          if (networks.size >= 4) networks.delete(networks.keys().next().value);
+          networks.set(key, net);
+        }
+        return net;
+      })
+      .finally(() => building.delete(`${stamp}|${key}`));
+    building.set(`${stamp}|${key}`, job);
+  }
+  return job;
+}
+
+/**
+ * One leg on our own rail, as `[lat, lng]` points, or null when there is no way along the track.
+ * `options.tiplocs`: the TIPLOCs the service calls at or passes, which decide which limited hand edits apply.
+ */
+export async function routeLegOnGraph(from, to, options = {}) {
+  const net = await networkFor(options.tiplocs);
+  const path = routeOnNetwork(net, from, to, { relaxed: options.relaxed === true });
+  return path && path.length >= 2 ? path : null;
+}
+
+// Build the network once the server is up, so the first service map does not wait for it.
+if (/^(1|true|yes)$/i.test(String(process.env.OWN_RAIL_ROUTING || "").trim())) {
+  setTimeout(() => networkFor(undefined).catch((error) => console.warn("rail router warm", error)), 3000).unref();
+}
