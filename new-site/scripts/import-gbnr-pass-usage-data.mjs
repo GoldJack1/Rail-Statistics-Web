@@ -32,20 +32,31 @@ const DEFAULT_ODS = resolve(
 )
 
 function parseArgs(argv) {
-  const out = { credentials: DEFAULT_CREDENTIALS, ods: DEFAULT_ODS, dryRun: false }
+  const out = {
+    credentials: DEFAULT_CREDENTIALS,
+    ods: null,
+    entriesCsv: null,
+    interchangesCsv: null,
+    dryRun: false,
+  }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--credentials' || a === '-c') out.credentials = resolve(argv[++i])
     else if (a === '--ods' || a === '-o') out.ods = resolve(argv[++i])
+    else if (a === '--entries-csv') out.entriesCsv = resolve(argv[++i])
+    else if (a === '--interchanges-csv') out.interchangesCsv = resolve(argv[++i])
     else if (a === '--dry-run') out.dryRun = true
     else if (a === '--help' || a === '-h') {
       console.log(`Usage: node scripts/import-gbnr-pass-usage-data.mjs [options]
-  --credentials, -c   Path to Firebase Admin SDK JSON (default: ignore/…adminsdk….json)
-  --ods, -o           Path to Table 1415 .ods file
-  --dry-run           Parse and assign IDs only; do not write to Firestore`)
+  --credentials, -c        Path to Firebase Admin SDK JSON
+  --ods, -o                Path to Table 1415 .ods file
+  --entries-csv            Table 1415a CSV (entries and exits)
+  --interchanges-csv       Table 1415b CSV (interchanges)
+  --dry-run                Parse and assign IDs only; do not write to Firestore`)
       process.exit(0)
     }
   }
+  if (!out.ods && !out.entriesCsv) out.ods = DEFAULT_ODS
   return out
 }
 
@@ -193,6 +204,110 @@ for e in entries:
 print(json.dumps(merged, separators=(",", ":")))
 `
 
+const PARSE_CSV_PY = `
+import csv, json, re, sys
+from pathlib import Path
+
+def parse_value(raw):
+    if raw is None:
+        return 0
+    s = str(raw).strip()
+    if not s or s.lower() in ("[x]", "[z]", "[a]", "x", "z", "a", "-", "–", "—"):
+        return 0
+    s = s.replace(",", "")
+    try:
+        return int(float(s))
+    except ValueError:
+        return 0
+
+def clean_code(raw):
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s or s in ("[z]", "[x]"):
+        return None
+    return s
+
+def year_from_header(h):
+    m = re.search(r"Mar\\s+(\\d{4})", (h or "").replace("\\n", " "))
+    return m.group(1) if m else None
+
+def load(path):
+    text = Path(path).read_bytes().decode("cp1252")
+    rows = list(csv.reader(text.splitlines()))
+    header_i = next(i for i, r in enumerate(rows) if r and r[0] == "Sort")
+    header = rows[header_i]
+    year_cols = []
+    for i, h in enumerate(header):
+        y = year_from_header(h)
+        if y:
+            year_cols.append((i, y))
+    out = []
+    for r in rows[header_i + 1:]:
+        if not r or not r[0].strip():
+            continue
+        try:
+            sort = int(float(r[0].replace(",", "")))
+        except ValueError:
+            continue
+        name = (r[1] if len(r) > 1 else "").strip()
+        if not name:
+            continue
+        years = {}
+        for col_i, yk in year_cols:
+            years[yk] = parse_value(r[col_i] if col_i < len(r) else None)
+        out.append({
+            "sort": sort,
+            "stationName": name,
+            "crsCode": clean_code(r[2] if len(r) > 2 else None),
+            "nlc": clean_code(r[3] if len(r) > 3 else None),
+            "region": clean_code(r[4] if len(r) > 4 else None),
+            "localAuthority": clean_code(r[5] if len(r) > 5 else None),
+            "years": years,
+        })
+    return out
+
+def merge_key(r):
+    return (r["sort"], r["stationName"], r["crsCode"] or "", r["nlc"] or "")
+
+entries = load(sys.argv[1])
+interchanges = load(sys.argv[2])
+ix_map = {merge_key(r): r for r in interchanges}
+merged = []
+for e in entries:
+    i = ix_map.get(merge_key(e))
+    merged.append({
+        "sort": e["sort"],
+        "stationName": e["stationName"],
+        "crsCode": e["crsCode"],
+        "nlc": e["nlc"],
+        "region": e["region"],
+        "localAuthority": e["localAuthority"],
+        "entriesExits": e["years"],
+        "interchanges": (i["years"] if i else {k: 0 for k in e["years"]}),
+    })
+print(json.dumps(merged, separators=(",", ":")))
+`
+
+function parseCsvPair(entriesPath, interchangesPath) {
+  const result = execFileSync('python3', ['-c', PARSE_CSV_PY, entriesPath, interchangesPath], {
+    encoding: 'utf8',
+    maxBuffer: 80 * 1024 * 1024,
+  })
+  return JSON.parse(result)
+}
+
+function latestYear(rows) {
+  let max = 0
+  for (const row of rows) {
+    for (const y of Object.keys(row.entriesExits || {})) {
+      const n = Number(y)
+      if (n > max) max = n
+    }
+  }
+  return max
+}
+
 function parseOds(odsPath) {
   const result = execFileSync('python3', ['-c', PARSE_PY, odsPath], {
     encoding: 'utf8',
@@ -224,7 +339,7 @@ function assignDocIds(rows) {
   return { withIds, sequentialCount: seq, compositeCount: withIds.length - seq }
 }
 
-async function upload(docs, credentialsPath) {
+async function upload(docs, credentialsPath, periodLabel) {
   const serviceAccount = JSON.parse(readFileSync(credentialsPath, 'utf8'))
   if (getApps().length === 0) {
     initializeApp({
@@ -252,7 +367,7 @@ async function upload(docs, credentialsPath) {
         interchanges: row.interchanges,
         source: {
           table: '1415',
-          periodLabel: 'April 1997 to March 2025',
+          periodLabel,
           importedAt,
         },
       })
@@ -267,7 +382,16 @@ async function upload(docs, credentialsPath) {
 async function main() {
   const args = parseArgs(process.argv.slice(2))
 
-  if (!existsSync(args.ods)) {
+  if (args.entriesCsv || args.interchangesCsv) {
+    if (!args.entriesCsv || !args.interchangesCsv) {
+      console.error('Pass both --entries-csv and --interchanges-csv')
+      process.exit(1)
+    }
+    if (!existsSync(args.entriesCsv) || !existsSync(args.interchangesCsv)) {
+      console.error('CSV not found')
+      process.exit(1)
+    }
+  } else if (!existsSync(args.ods)) {
     console.error(`ODS not found: ${args.ods}`)
     process.exit(1)
   }
@@ -276,9 +400,15 @@ async function main() {
     process.exit(1)
   }
 
-  console.log(`Parsing ${args.ods}`)
-  const rows = parseOds(args.ods)
+  const rows = args.entriesCsv
+    ? parseCsvPair(args.entriesCsv, args.interchangesCsv)
+    : parseOds(args.ods)
   console.log(`Parsed ${rows.length} stations from 1415a (merged with 1415b)`)
+  const endYear = latestYear(rows)
+  const periodLabel = endYear
+    ? `April 1997 to March ${endYear}`
+    : 'April 1997 to March 2025'
+  console.log(`Series through ${periodLabel}`)
 
   const { withIds, sequentialCount, compositeCount } = assignDocIds(rows)
   console.log(`Doc IDs: ${compositeCount} CRS_NLC, ${sequentialCount} sequential (000N)`)
@@ -302,7 +432,7 @@ async function main() {
   }
 
   console.log(`Uploading to ${COLLECTION}…`)
-  const written = await upload(withIds, args.credentials)
+  const written = await upload(withIds, args.credentials, periodLabel)
   console.log(`Done. Wrote ${written} documents to ${COLLECTION}`)
 }
 

@@ -144,15 +144,60 @@ export function overrideLines(tiplocs) {
   return { lines, stamp: trackOverridesStamp() };
 }
 
+/** True when a line has a point in the box or runs across it between two points, as a long straight run does. */
 function inBox(points, { west, south, east, north }) {
-  return points.some(([lat, lng]) => lat >= south && lat <= north && lng >= west && lng <= east);
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  for (const [lat, lng] of points) {
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+    if (lng < minLng) minLng = lng;
+    if (lng > maxLng) maxLng = lng;
+    if (lat >= south && lat <= north && lng >= west && lng <= east) return true;
+  }
+  if (maxLat < south || minLat > north || maxLng < west || minLng > east) return false;
+  for (let i = 1; i < points.length; i++) {
+    if (segmentCrossesBox(points[i - 1], points[i], west, south, east, north)) return true;
+  }
+  return false;
+}
+
+/** Liang-Barsky: does the straight piece between two points cross the box. */
+function segmentCrossesBox(a, b, west, south, east, north) {
+  let t0 = 0;
+  let t1 = 1;
+  const dLat = b[0] - a[0];
+  const dLng = b[1] - a[1];
+  const edges = [
+    [-dLng, a[1] - west],
+    [dLng, east - a[1]],
+    [-dLat, a[0] - south],
+    [dLat, north - a[0]],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return true;
 }
 
 /**
  * Lines in a box for the editor, as `[lat, lng]` points. `source` says which
  * kind each is: imported, edited, hidden or added.
  */
-export function listTracks(baseLines, box, limit = 2500) {
+export function listTracks(baseLines, box, limit = 12000) {
   const { added, edited, hidden } = readBody();
   const gone = new Set(hidden);
   const lines = [];

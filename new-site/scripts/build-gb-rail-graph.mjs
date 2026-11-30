@@ -33,14 +33,28 @@ function offLine(p, a, b, cos) {
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy))
 }
 
-/** Douglas-Peucker, without recursion. The two ends always stay. */
-function simplify(coords) {
+const keyOf = (pair) => `${pair[0]},${pair[1]}`
+
+/**
+ * Douglas-Peucker, without recursion. The two ends always stay, and so does any
+ * point another way also passes through: that is a junction or a crossover, and
+ * both tracks must still meet there.
+ */
+function simplify(coords, shared) {
   if (coords.length < 3) return coords
   const cos = Math.cos((coords[0][1] * Math.PI) / 180)
   const keep = new Uint8Array(coords.length)
   keep[0] = 1
   keep[coords.length - 1] = 1
-  const stack = [[0, coords.length - 1]]
+  const stack = []
+  let start = 0
+  for (let i = 1; i < coords.length; i++) {
+    if (i === coords.length - 1 || shared.has(keyOf(coords[i]))) {
+      keep[i] = 1
+      if (i - start > 1) stack.push([start, i])
+      start = i
+    }
+  }
   while (stack.length) {
     const [from, to] = stack.pop()
     let worst = -1
@@ -61,8 +75,8 @@ function simplify(coords) {
 }
 
 const raw = JSON.parse(fs.readFileSync(source, 'utf8'))
-const lines = []
-let before = 0
+const ways = []
+const seen = new Map()
 for (const el of raw.elements || []) {
   if (!el.geometry || el.geometry.length < 2) continue
   const coords = []
@@ -73,10 +87,22 @@ for (const el of raw.elements || []) {
     if (last && last[0] === pair[0] && last[1] === pair[1]) continue
     coords.push(pair)
   }
+  if (coords.length < 2) continue
+  ways.push(coords)
+  for (const key of new Set(coords.map(keyOf))) seen.set(key, (seen.get(key) || 0) + 1)
+}
+// A point on more than one way is where they meet.
+const shared = new Set()
+for (const [key, count] of seen) if (count > 1) shared.add(key)
+
+const lines = []
+let before = 0
+for (const coords of ways) {
   before += coords.length
-  const kept = simplify(coords)
+  const kept = simplify(coords, shared)
   if (kept.length >= 2) lines.push(kept)
 }
+console.log(`${shared.size} junction points kept`)
 
 fs.writeFileSync(target, JSON.stringify({ lines }))
 const points = lines.reduce((sum, line) => sum + line.length, 0)

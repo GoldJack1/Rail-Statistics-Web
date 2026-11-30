@@ -117,3 +117,13 @@ test("the network the maps draw has the edits in and the hidden lines out", asyn
   assert.deepEqual(after.lines[0][1], [-1.5, 53.8, -1.49, 53.81]);
   assert.deepEqual(after.lines[1][1].slice(0, 2), [-1.6, 53.9]);
 });
+
+test("the editor lists a long straight line that crosses the screen with no point on it", async () => {
+  const { mod } = await fresh();
+  // Two points 600 m apart, and a screen about 50 m across between them.
+  const long = [[[-1.5, 53.8], [-1.49, 53.8]]];
+  const screen = { west: -1.4952, south: 53.7998, east: -1.4948, north: 53.8002 };
+  assert.equal(mod.listTracks(long, screen).length, 1);
+  const away = { west: -1.4952, south: 53.801, east: -1.4948, north: 53.8014 };
+  assert.equal(mod.listTracks(long, away).length, 0);
+});
