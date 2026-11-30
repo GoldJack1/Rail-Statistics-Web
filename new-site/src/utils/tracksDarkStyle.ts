@@ -550,14 +550,14 @@ function railLine(id: string, source: string, sourceLayer: string, ink: string, 
  * Closed lines stay off, as they do on the stations map. The ink follows the
  * basemap so a dark map and satellite keep the tracks visible.
  */
-function withRailwayOverlay(base: StyleSpecification, ink: string): StyleSpecification {
+function withRailwayOverlay(base: StyleSpecification, _ink: string): StyleSpecification {
   const layers = (base.layers ?? []).map((layer) => {
     if (layer.id !== 'roads_rail' || layer.type !== 'line') return layer
     return { ...layer, paint: { ...layer.paint, 'line-opacity': 0 } }
   })
   const overlay = [
-    railLine('orm-tracks-low', 'orm-low', 'standard_railway_line_low', ink, 0, 7),
-    railLine('orm-tracks', 'orm-high', 'railway_line_high', ink, 7, 22),
+    // The ordinary track is our own geometry now (see ourRail.ts). Only the Sheffield Supertram
+    // still comes from OpenRailwayMap, because our rail file has no tram lines.
     {
       ...railLine('orm-supertram', 'orm-high', 'railway_line_high', '#ff5700', 7, 22),
       filter: [
@@ -579,13 +579,6 @@ function withRailwayOverlay(base: StyleSpecification, ink: string): StyleSpecifi
     ...base,
     sources: {
       ...base.sources,
-      'orm-low': {
-        type: 'vector',
-        tiles: ['smoothorm://standard_railway_line_low/{z}/{x}/{y}'],
-        minzoom: 0,
-        maxzoom: 7,
-        attribution: '<a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> © OpenStreetMap',
-      },
       'orm-high': {
         type: 'vector',
         tiles: ['smoothorm://railway_line_high,railway_text_km/{z}/{x}/{y}'],

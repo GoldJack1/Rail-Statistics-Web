@@ -2,6 +2,7 @@ import type * as maplibregl from 'maplibre-gl'
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl'
 import { fetchDarwin } from './darwinReadyFetch'
 import { setTrackMasks, type MaskPoint } from './trackMasks'
+import { attachOurRail, refreshOurRail } from './ourRail'
 
 type OverridePayload = {
   added?: Array<{ id: string; name?: string; points: Array<[number, number]> }>
@@ -15,7 +16,7 @@ const LAYER = 'track-overrides-line'
 const CACHE_MS = 60_000
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
-let cached: { at: number; data: GeoJSON.FeatureCollection; revision: string } | null = null
+let cached: { at: number; data: GeoJSON.FeatureCollection; revision: string; rev: number } | null = null
 let appliedMasks = ''
 let pending: Promise<GeoJSON.FeatureCollection> | null = null
 
@@ -35,6 +36,11 @@ export function trackOverridesCollection(payload: OverridePayload | null): GeoJS
 }
 
 /** Forget the kept copy, so the next read asks the server. Called after a save. */
+/** The revision of the overrides last read, 0 before the first answer. */
+export function trackOverridesRevision(): number {
+  return cached?.rev ?? 0
+}
+
 export function invalidateTrackOverrides(): void {
   cached = null
 }
@@ -49,7 +55,7 @@ async function loadTrackOverrides(): Promise<GeoJSON.FeatureCollection> {
         const data = payload ? trackOverridesCollection(payload) : (cached?.data ?? EMPTY)
         const revision = payload ? JSON.stringify(payload.masks ?? []).length + ':' + (payload.revision ?? 0) : (cached?.revision ?? '')
         if (payload) setTrackMasks(payload.masks ?? [])
-        cached = { at: Date.now(), data, revision }
+        cached = { at: Date.now(), data, revision, rev: payload?.revision ?? cached?.rev ?? 0 }
         return data
       })
       .finally(() => {
@@ -107,4 +113,15 @@ export async function refreshTrackOverrides(map: MapLibreMap): Promise<void> {
 
 export function setTrackOverridesVisible(map: MapLibreMap, visible: boolean): void {
   if (map.getLayer(LAYER)) map.setLayoutProperty(LAYER, 'visibility', visible ? 'visible' : 'none')
+}
+
+/**
+ * The rail on a map: our own geometry, with the hand edits in. It replaces OpenRailwayMap's track, so
+ * what the maps and the router use is the same. Safe to call again after a style change.
+ */
+export function attachRailLayers(map: MapLibreMap, ink: string, visible = true): void {
+  attachTrackOverrides(map, false)
+  attachOurRail(map, ink, trackOverridesRevision(), visible)
+  // The overrides answer says which revision of the network to ask for, so the network is fetched once.
+  void refreshTrackOverrides(map).then(() => refreshOurRail(map, trackOverridesRevision()))
 }

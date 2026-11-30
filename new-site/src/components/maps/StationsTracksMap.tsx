@@ -28,7 +28,9 @@ import { isStationVisibleInTimelineStep, type SuperTramTimelineCutoff } from '..
 import { STATIONS_MAP_EMPTY_CENTER, STATIONS_MAP_FIT_MAX_ZOOM, STATIONS_MAP_SINGLE_STATION_ZOOM } from '../../utils/mapsFitBounds'
 import { linkedVertices, snapToTracks, snapWithin, metresPerPixel, type LinkedVertex } from '../../utils/trackSnap'
 import { adminIdToken } from '../../utils/adminIdToken'
-import { attachTrackOverrides, invalidateTrackOverrides, refreshTrackOverrides, setTrackOverridesVisible } from '../../utils/trackOverridesOverlay'
+import { attachRailLayers, invalidateTrackOverrides, refreshTrackOverrides, setTrackOverridesVisible } from '../../utils/trackOverridesOverlay'
+import { setOurRailVisible } from '../../utils/ourRail'
+import { tracksRailInk } from '../../utils/tracksDarkStyle'
 import { ensureOrmSmoothProtocol } from '../../utils/ormSmoothTiles'
 import {
   canonicalTracksBasemap,
@@ -425,7 +427,7 @@ export default function StationsTracksMap({
       instance.addLayer({ id: 'gate-ends', type: 'circle', source: 'gates', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-stroke-width': 2, 'circle-stroke-color': '#ff922b' } })
     }
     // The shared overlay goes in first, under everything the editors draw.
-    const addOverlays = () => attachTrackOverrides(instance, viewModeRef.current !== 'track')
+    const addOverlays = () => attachRailLayers(instance, tracksRailInk(basemapRef.current), viewModeRef.current !== 'track')
     instance.on('style.load', () => {
       addOverlays()
       addLayers()
@@ -951,7 +953,8 @@ export default function StationsTracksMap({
         if (instance.getLayer(id)) instance.setLayoutProperty(id, 'visibility', viewMode === 'track' ? 'visible' : 'none')
       }
       // Edited and drawn track shows in every view but the editor, which draws it itself.
-      setTrackOverridesVisible(instance, viewMode !== 'track')
+      setOurRailVisible(instance, viewMode !== 'track')
+      setTrackOverridesVisible(instance, false)
       if (viewMode !== 'track') {
         invalidateTrackOverrides()
         void refreshTrackOverrides(instance)

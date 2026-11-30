@@ -86,3 +86,16 @@ test("a gap in the imported track is crossed once track is drawn across it, on t
   assert.ok(leg, "the graph is rebuilt with the drawn track");
   assert.ok(leg.some(([, lng]) => lng > -1.4955 && lng < -1.4905), "the route crosses the gap");
 });
+
+test("edited track limited to a junction is not used by a service that does not call there", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "track-only-"));
+  const file = join(dir, "overrides.json");
+  writeFileSync(file, JSON.stringify({ added: { T0: { points: [[53.8, -1.499], [53.8, -1.491]], only: ["COPLEYW"] } }, edited: {}, hidden: [] }));
+  process.env.TRACK_OVERRIDES_PATH = file;
+  const mod = await import(`./service-route.js?case=${Date.now()}${Math.random()}`);
+  const onGraph = async () => [[53.8, -1.5], [53.8, -1.499], [53.8, -1.491], [53.8, -1.485]];
+  const external = async (points) => points;
+  assert.equal(await mod.routeWithTrackOverrides([A, B2], { tiplocs: new Set(["LEEDS"]) }, external, onGraph), null);
+  const used = await mod.routeWithTrackOverrides([A, B2], { tiplocs: new Set(["COPLEYW"]) }, external, onGraph);
+  assert.ok(used);
+});

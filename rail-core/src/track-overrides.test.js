@@ -87,3 +87,33 @@ test("the maps are given added and edited lines, and not hidden ones", async () 
   assert.deepEqual(out.masks[0][0], [53.8, -1.5]);
   assert.deepEqual(mod.publicTrackOverrides().masks, []);
 });
+
+test("an edit limited to a junction applies only to services that call at it", async () => {
+  const { mod } = await fresh();
+  mod.saveTracks({ add: [{ points: [[53.9, -1.6], [53.91, -1.59]], only: ["copleyw", "copleyw", " "] }] });
+  mod.saveTracks({ add: [{ points: [[53.7, -1.4], [53.71, -1.39]] }] });
+  assert.equal(mod.overrideLines().lines.length, 2);
+  assert.equal(mod.overrideLines(new Set(["LEEDS"])).lines.length, 1);
+  assert.equal(mod.overrideLines(new Set(["COPLEYW", "LEEDS"])).lines.length, 2);
+  const listed = mod.listTracks(base, { west: -3, south: 53, east: 0, north: 55 });
+  assert.deepEqual(listed.find((line) => line.only)?.only, ["COPLEYW"]);
+  assert.equal(mod.appliesTo({ only: ["A1"] }, new Set(["B2"])), false);
+  assert.equal(mod.appliesTo({}, new Set(["B2"])), true);
+  const id = listed.find((line) => line.only).id;
+  mod.saveTracks({ edit: [{ id, points: [[53.9, -1.6], [53.92, -1.58]], only: null }] });
+  assert.equal(mod.overrideLines(new Set(["LEEDS"])).lines.length, 2);
+});
+
+test("the network the maps draw has the edits in and the hidden lines out", async () => {
+  const { mod } = await fresh();
+  const before = JSON.parse(mod.networkJson(base));
+  assert.equal(before.lines.length, 2);
+  assert.deepEqual(before.lines[0][1].slice(0, 2), [-1.5, 53.8]);
+  mod.saveTracks({ hide: [mod.lineId(base[1])], add: [{ points: [[53.9, -1.6], [53.91, -1.59]] }] });
+  mod.saveTracks({ edit: [{ id: mod.lineId(base[0]), points: [[53.8, -1.5], [53.81, -1.49]] }] });
+  const after = JSON.parse(mod.networkJson(base));
+  assert.equal(after.lines.length, 2);
+  assert.ok(after.revision > 0);
+  assert.deepEqual(after.lines[0][1], [-1.5, 53.8, -1.49, 53.81]);
+  assert.deepEqual(after.lines[1][1].slice(0, 2), [-1.6, 53.9]);
+});

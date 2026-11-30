@@ -56,6 +56,20 @@ export function lineId(line) {
   return `${r5(a[1])},${r5(a[0])}|${r5(b[1])},${r5(b[0])}|${line.length}`;
 }
 
+/** TIPLOCs a hand edit is limited to, or undefined for every service. */
+function cleanOnly(value) {
+  if (!Array.isArray(value)) return undefined;
+  const out = [...new Set(value.map((item) => String(item || "").trim().toUpperCase()).filter((item) => /^[A-Z0-9]{2,12}$/.test(item)))].slice(0, 8);
+  return out.length ? out : undefined;
+}
+
+/** True when an edit applies to a service that calls at (or passes) these TIPLOCs. No limit means every service. */
+export function appliesTo(item, tiplocs) {
+  const only = Array.isArray(item?.only) ? item.only : [];
+  if (!only.length || !tiplocs) return true;
+  return only.some((code) => tiplocs.has(String(code).toUpperCase()));
+}
+
 function toLonLat(points) {
   return points.map(([lat, lng]) => [lng, lat]);
 }
@@ -115,17 +129,17 @@ export function editedPairs(baseLines) {
     const id = lineId(line);
     if (!want.has(id)) continue;
     const points = edited[id]?.points;
-    if (Array.isArray(points) && points.length >= 2) pairs.push({ original: line.map(([lng, lat]) => [lat, lng]), edited: points });
+    if (Array.isArray(points) && points.length >= 2) pairs.push({ original: line.map(([lng, lat]) => [lat, lng]), edited: points, only: edited[id]?.only ?? [] });
   }
   return pairs;
 }
 
 /** Added and edited lines as `[lat, lng]` points, with a stamp that changes when the file does. */
-export function overrideLines() {
+export function overrideLines(tiplocs) {
   const { added, edited } = readBody();
   const lines = [];
   for (const item of [...Object.values(added), ...Object.values(edited)]) {
-    if (Array.isArray(item?.points) && item.points.length >= 2) lines.push(item.points);
+    if (Array.isArray(item?.points) && item.points.length >= 2 && appliesTo(item, tiplocs)) lines.push(item.points);
   }
   return { lines, stamp: trackOverridesStamp() };
 }
@@ -148,12 +162,12 @@ export function listTracks(baseLines, box, limit = 2500) {
     if (!inBox(points, box)) continue;
     const id = lineId(line);
     const edit = edited[id];
-    if (edit && Array.isArray(edit.points)) lines.push({ id, source: "edited", points: edit.points, ...(gone.has(id) ? { hidden: true } : {}) });
+    if (edit && Array.isArray(edit.points)) lines.push({ id, source: "edited", points: edit.points, ...(edit.only?.length ? { only: edit.only } : {}), ...(gone.has(id) ? { hidden: true } : {}) });
     else lines.push({ id, source: gone.has(id) ? "hidden" : "imported", points, ...(gone.has(id) ? { hidden: true } : {}) });
   }
   for (const [id, item] of Object.entries(added)) {
     if (Array.isArray(item?.points) && inBox(item.points, box)) {
-      lines.push({ id, source: "added", points: item.points, ...(item.name ? { name: item.name } : {}) });
+      lines.push({ id, source: "added", points: item.points, ...(item.name ? { name: item.name } : {}), ...(item.only?.length ? { only: item.only } : {}) });
     }
   }
   return lines;
@@ -211,15 +225,20 @@ export function saveTracks(input) {
     if (!points) return { error: "a track needs 2 to 2000 points inside Great Britain" };
     const id = `T${Date.now().toString(36).toUpperCase()}${Math.floor(Math.random() * 36 ** 3).toString(36).toUpperCase()}`;
     const name = String(item?.name || "").trim().slice(0, 80);
-    next.added[id] = { points, ...(name ? { name } : {}) };
+    const only = cleanOnly(item?.only);
+    next.added[id] = { points, ...(name ? { name } : {}), ...(only ? { only } : {}) };
     ids.push(id);
   }
   for (const item of edit) {
     const id = String(item?.id || "");
     const points = cleanPoints(item?.points);
     if (!id || !points) return { error: "an edit needs a line id and 2 to 2000 points inside Great Britain" };
-    if (next.added[id]) next.added[id] = { ...next.added[id], points };
-    else next.edited[id] = { points };
+    const keep = next.added[id] ?? next.edited[id] ?? {};
+    const only = item?.only === null ? undefined : item?.only !== undefined ? cleanOnly(item.only) : keep.only;
+    const merged = { ...keep, points, ...(only ? { only } : {}) };
+    if (!only) delete merged.only;
+    if (next.added[id]) next.added[id] = merged;
+    else next.edited[id] = merged;
     ids.push(id);
   }
   for (const id of hide) if (!next.hidden.includes(id)) next.hidden.push(id);
@@ -240,4 +259,39 @@ export function saveTracks(input) {
     }
   }
   return { ok: true, ids, changes: count, mirrored };
+}
+
+let networkCache = { stamp: -1, size: -1, json: "" };
+
+const r5n = (n) => Math.round(n * 1e5) / 1e5;
+
+/**
+ * Our whole rail geometry as the maps draw it: the imported lines with hand edits in (hidden lines
+ * out, reshaped ones replaced, drawn ones added), as one compact JSON text kept until the file changes.
+ * Each line is `[id, [lng, lat, lng, lat, …]]`.
+ */
+export function networkJson(baseLines) {
+  const stamp = trackOverridesStamp();
+  if (networkCache.stamp === stamp && networkCache.size === baseLines.length) return networkCache.json;
+  const { added, edited, hidden } = readBody();
+  const gone = new Set(hidden);
+  const flat = (coords) => {
+    const out = [];
+    for (const [lng, lat] of coords) out.push(r5n(lng), r5n(lat));
+    return out;
+  };
+  const lines = [];
+  for (const line of baseLines) {
+    const id = lineId(line);
+    if (gone.has(id)) continue;
+    const edit = edited[id];
+    const coords = edit && Array.isArray(edit.points) && edit.points.length >= 2 ? toLonLat(edit.points) : line;
+    lines.push([id, flat(coords)]);
+  }
+  for (const [id, item] of Object.entries(added)) {
+    if (Array.isArray(item?.points) && item.points.length >= 2) lines.push([id, flat(toLonLat(item.points))]);
+  }
+  const json = JSON.stringify({ revision: stamp, lines });
+  networkCache = { stamp, size: baseLines.length, json };
+  return json;
 }

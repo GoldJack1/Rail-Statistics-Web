@@ -21,7 +21,7 @@ import { osgbToWgs84 } from "./osgb.js";
 import { ensureDayImported, ridNeedsHsp, ridsNeedHsp, startBoardHspFill } from "./ensure-history-day.js";
 import { consistDocument, consistFromOrigin, endOfDayMilesForUnit, lookupConsist, normalizePtacVehicles, unitIdsFromConsistRow } from "./ptac-apply.js";
 import { ensurePassengerRail, importedRailLines, passengerRailRevision, routePassengerJourney } from "./passenger-rail.js";
-import { listTracks, publicTrackOverrides, saveTracks } from "./track-overrides.js";
+import { listTracks, networkJson, publicTrackOverrides, saveTracks, trackOverridesStamp } from "./track-overrides.js";
 import { platformCoords } from "./quai-platforms.js";
 import { readPlatformRules, savePlatformFixes } from "./platform-rules.js";
 import { listMarkers, overrideGrid, overridesForSite, saveMarkers } from "./marker-overrides.js";
@@ -1498,6 +1498,17 @@ const server = createServer(async (req, res) => {
         return;
       }
       json(res, 200, saved, { "cache-control": "no-store" });
+      return;
+    }
+    if (url.pathname === "/api/track-network" && req.method === "GET") {
+      // The rail geometry the maps draw. Kept as text until the overrides file changes; the site asks for a
+      // revision it already knows, so the answer can be kept by the browser and the CDN.
+      const text = networkJson(importedRailLines());
+      cors(res);
+      // Only a request for the revision that is current is kept long. Any other is short, so a stale answer cannot stick.
+      res.setHeader("cache-control", url.searchParams.get("rev") === String(trackOverridesStamp()) ? "public, max-age=86400, immutable" : "public, max-age=60");
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+      res.end(text);
       return;
     }
     if (url.pathname === "/api/track-overrides" && req.method === "GET") {

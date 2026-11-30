@@ -17,7 +17,7 @@ import { gateCrossing } from "./gate-crossing.js";
 import { gatesForRoute, viasForRoute } from "./marker-overrides.js";
 import { readPlatformRules } from "./platform-rules.js";
 import { importedRailLines, routeLegOnGraph } from "./passenger-rail.js";
-import { editedPairs, overrideLines, trackOverridesStamp } from "./track-overrides.js";
+import { appliesTo, editedPairs, overrideLines, trackOverridesStamp } from "./track-overrides.js";
 import { substituteEdited } from "./edited-geometry.js";
 
 const QUERY_READ_ONLY = /^(1|true|yes)$/i.test(String(process.env.QUERY_READ_ONLY || "").trim());
@@ -708,7 +708,7 @@ function joinLegs(legs) {
  * Null when no leg needs it, so the ordinary route stands.
  */
 export async function routeWithTrackOverrides(points, options = {}, external = externalRailRoute, onGraph = routeLegOnGraph) {
-  const { lines } = overrideLines();
+  const { lines } = overrideLines(options.tiplocs);
   if (!lines.length || points.length < 2) return null;
   const touching = [];
   for (let i = 1; i < points.length; i++) touching.push(pairTouchesOverride(points[i - 1], points[i], lines));
@@ -752,20 +752,21 @@ export async function requestRailRoute(points, options = {}) {
     return null;
   });
   const path = patched ?? (await externalRailRoute(points, options));
-  return path ? laidOnEditedTrack(path) : path;
+  return path ? laidOnEditedTrack(path, options.tiplocs) : path;
 }
 
 const pairsCache = { stamp: -1, pairs: [] };
 
 /** Where the route ran along imported track that was reshaped by hand, it follows the reshaped line. */
-function laidOnEditedTrack(path) {
+function laidOnEditedTrack(path, tiplocs) {
   try {
     const stamp = trackOverridesStamp();
     if (pairsCache.stamp !== stamp) {
       pairsCache.pairs = stamp ? editedPairs(importedRailLines()) : [];
       pairsCache.stamp = stamp;
     }
-    return pairsCache.pairs.length ? substituteEdited(path, pairsCache.pairs) : path;
+    const pairs = pairsCache.pairs.filter((pair) => appliesTo(pair, tiplocs));
+    return pairs.length ? substituteEdited(path, pairs) : path;
   } catch (error) {
     console.warn("edited track", error instanceof Error ? error.message : error);
     return path;
@@ -1166,7 +1167,9 @@ async function drawService(body, stops, options, cacheKey) {
   const lookup = options.platforms ?? platformCoordsFor;
   const startedAt = Date.now();
   const calls = [];
-  const rawRoute = options.route ?? ((points) => requestRailRoute(points, { lay: false }));
+  // Hand-edited track marked for certain junctions is only used by services that call at them.
+  const tiplocs = new Set(stops.map((stop) => String(stop.tpl || "").toUpperCase()).filter(Boolean));
+  const rawRoute = options.route ?? ((points) => requestRailRoute(points, { lay: false, tiplocs }));
   // Each route request is timed, so a slow service shows where its time went.
   const route = async (points) => {
     const at = Date.now();
@@ -1190,7 +1193,7 @@ async function drawService(body, stops, options, cacheKey) {
   const vias = withJunctionVias(passed.vias, mapped, viasForRoute());
   // A draft is whichever line is ready first. The line without the guessed
   // passes has just been fetched, so it is not asked for twice.
-  const finish = draft || options.route ? null : (points) => requestRailRoute(points, { lay: true });
+  const finish = draft || options.route ? null : (points) => requestRailRoute(points, { lay: true, tiplocs });
   const drawn = draft && base ? { path: base, complete: false } : await platformRailRoute(vias, route, draft, finish);
   const path = drawn.path && drawn.path.length >= 2 ? filletRailRoute(drawn.path) : null;
   const stopMarks = railStopMarks(mapped, platformAt, roadsAt, offLine);
