@@ -45,6 +45,8 @@ export function useTrackEditor() {
   const sequence = useRef(0)
   const unsaved = useRef<Record<string, TrackLine>>({})
   const lastBounds = useRef<TrackBounds | null>(null)
+  // Lines whose points moved with the selected line's, where they join it.
+  const linked = useRef<Set<string>>(new Set())
 
   const load = useCallback(async (bounds: TrackBounds, zoom: number) => {
     lastBounds.current = bounds
@@ -98,6 +100,28 @@ export function useTrackEditor() {
     setMessage('')
   }, [])
 
+  /** Points on other lines that moved with the selected one, so a junction stays joined. */
+  const moveLinked = useCallback((moves: Array<{ id: string; index: number; point: TrackPoint }>) => {
+    setLines((all) => {
+      const next = { ...all }
+      for (const move of moves) {
+        const current = next[move.id]
+        if (!current || move.index >= current.points.length) continue
+        const points = current.points.map((p, i) => (i === move.index ? move.point : p))
+        const updated: TrackLine = {
+          ...current,
+          points,
+          changed: true,
+          source: current.source === 'imported' || current.source === 'hidden' ? 'edited' : current.source,
+        }
+        unsaved.current[move.id] = updated
+        linked.current.add(move.id)
+        next[move.id] = updated
+      }
+      return next
+    })
+  }, [])
+
   const setName = useCallback((id: string, name: string) => {
     setLines((all) => {
       const current = all[id]
@@ -109,6 +133,7 @@ export function useTrackEditor() {
   }, [])
 
   const selectLine = useCallback((id: string | null) => {
+    linked.current = new Set()
     setSelectedId(id)
     setTool('move')
   }, [])
@@ -153,6 +178,8 @@ export function useTrackEditor() {
 
   const discard = useCallback((id: string) => {
     delete unsaved.current[id]
+    for (const other of linked.current) delete unsaved.current[other]
+    linked.current = new Set()
     setLines((all) => {
       const next = { ...all }
       delete next[id]
@@ -197,14 +224,21 @@ export function useTrackEditor() {
     if (!line) return
     const clear = () => {
       delete unsaved.current[line.id]
+      for (const id of linked.current) delete unsaved.current[id]
+      linked.current = new Set()
       setSelectedId(null)
     }
     // A new or moved end that meets the middle of another line is a junction: that line gets a point there.
     const others = Object.values(lines)
       .filter((other) => other.id !== line.id && other.source !== 'hidden' && !other.hidden && !other.isNew)
       .map((other) => ({ id: other.id, points: other.points }))
-    const joins = Object.entries(junctionEdits(line.points, others, line.id)).map(([id, points]) => ({ id, points }))
-    const note = joins.length ? ` (${joins.length} junction${joins.length === 1 ? '' : 's'} joined)` : ''
+    // Lines that moved with this one keep their junction, and are saved with it.
+    const moved = [...linked.current]
+      .filter((id) => id !== line.id && lines[id] && !lines[id].isNew)
+      .map((id) => ({ id, points: lines[id].points }))
+    const fromEnds = Object.entries(junctionEdits(line.points, others, line.id)).map(([id, points]) => ({ id, points }))
+    const joins = [...moved, ...fromEnds.filter((join) => !moved.some((m) => m.id === join.id))]
+    const note = joins.length ? ` (${joins.length} joined line${joins.length === 1 ? '' : 's'} kept with it)` : ''
     if (line.isNew) {
       await run({ add: [{ points: line.points, name: line.name }], ...(joins.length ? { edit: joins } : {}) }, `Track added${note}`, clear)
     } else {
@@ -258,6 +292,7 @@ export function useTrackEditor() {
     draft,
     load,
     setPoints,
+    moveLinked,
     setName,
     startDraw,
     cancelDraw,

@@ -800,6 +800,7 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 selectedTrackId={trackEditor.selectedId}
                 onTrackSelect={trackEditor.setSelectedId}
                 onTrackPoints={trackEditor.setPoints}
+                onTrackLinkedMove={trackEditor.moveLinked}
                 trackDrawActive={trackEditor.drawing}
                 trackTool={trackEditor.tool}
                 onTrackDraftMove={trackEditor.moveDraftPoint}

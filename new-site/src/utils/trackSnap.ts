@@ -19,7 +19,7 @@ export function snapToTracks(
   at: { lat: number; lng: number },
   lines: SnapLine[],
   zoom: number,
-  excludeId: string | null = null,
+  excludeId: string | ReadonlySet<string> | null = null,
   tolerancePx = 22,
 ): Snapped | null {
   return snapWithin(at, lines, tolerancePx * metresPerPixel(at.lat, zoom), excludeId)
@@ -30,7 +30,7 @@ export function snapWithin(
   at: { lat: number; lng: number },
   lines: SnapLine[],
   tolM: number,
-  excludeId: string | null = null,
+  excludeId: string | ReadonlySet<string> | null = null,
 ): Snapped | null {
   const cos = Math.cos((at.lat * Math.PI) / 180)
   const mLat = 111_320
@@ -41,7 +41,8 @@ export function snapWithin(
   let bestEdge: Snapped | null = null
   let bestEdgeD = Infinity
   for (const line of lines) {
-    if (line.id === excludeId || line.hidden || line.source === 'hidden') continue
+    const skipped = typeof excludeId === 'string' ? line.id === excludeId : excludeId?.has(line.id)
+    if (skipped || line.hidden || line.source === 'hidden') continue
     const pts = line.points
     for (let i = 0; i < pts.length; i++) {
       const [x, y] = toXY(pts[i][0], pts[i][1])
@@ -100,4 +101,29 @@ export function junctionEdits(
     edits[hit.lineId] = next
   }
   return edits
+}
+
+export type LinkedVertex = { id: string; index: number }
+
+/**
+ * Other lines' points that sit on `point`: where lines join at a junction or
+ * end to end. Moving one means moving all, or the track splits into sections.
+ */
+export function linkedVertices(
+  point: SnapPoint,
+  lines: SnapLine[],
+  ownId: string,
+  reachM = 1.5,
+): LinkedVertex[] {
+  const cos = Math.cos((point[0] * Math.PI) / 180)
+  const found: LinkedVertex[] = []
+  for (const line of lines) {
+    if (line.id === ownId || line.hidden || line.source === 'hidden') continue
+    line.points.forEach((other, index) => {
+      const dx = (other[1] - point[1]) * 111_320 * cos
+      const dy = (other[0] - point[0]) * 111_320
+      if (Math.hypot(dx, dy) <= reachM) found.push({ id: line.id, index })
+    })
+  }
+  return found
 }

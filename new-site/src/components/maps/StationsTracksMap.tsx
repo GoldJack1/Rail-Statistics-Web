@@ -26,7 +26,7 @@ import { isValidStationCoordinate } from '../../utils/stationCoordinates'
 import { LIGHTRAIL_COLLECTION_ID } from '../../utils/lightRailStationFields'
 import { isStationVisibleInTimelineStep, type SuperTramTimelineCutoff } from '../../utils/superTramTimeline'
 import { STATIONS_MAP_EMPTY_CENTER, STATIONS_MAP_FIT_MAX_ZOOM, STATIONS_MAP_SINGLE_STATION_ZOOM } from '../../utils/mapsFitBounds'
-import { snapToTracks, snapWithin, metresPerPixel } from '../../utils/trackSnap'
+import { linkedVertices, snapToTracks, snapWithin, metresPerPixel, type LinkedVertex } from '../../utils/trackSnap'
 import { ensureOrmSmoothProtocol } from '../../utils/ormSmoothTiles'
 import {
   canonicalTracksBasemap,
@@ -140,6 +140,8 @@ interface StationsTracksMapProps {
   selectedTrackId?: string | null
   onTrackSelect?: (id: string | null) => void
   onTrackPoints?: (id: string, points: TrackPoint[]) => void
+  /** Points on other lines that join the dragged point and move with it. */
+  onTrackLinkedMove?: (moves: Array<{ id: string; index: number; point: TrackPoint }>) => void
   trackDrawActive?: boolean
   trackTool?: TrackTool
   onTrackDraftMove?: (index: number, point: TrackPoint) => void
@@ -195,6 +197,7 @@ export default function StationsTracksMap({
   selectedTrackId = null,
   onTrackSelect,
   onTrackPoints,
+  onTrackLinkedMove,
   trackDrawActive = false,
   trackTool = 'move',
   onTrackDraftMove,
@@ -222,7 +225,7 @@ export default function StationsTracksMap({
   const dataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const userCameraRef = useRef(false)
   const fitKeyRef = useRef('')
-  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, onTrackSelect, onTrackPoints, trackDrawActive, onTrackDrawPoint, trackTool, selectedTrackId })
+  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, onTrackSelect, onTrackPoints, onTrackLinkedMove, trackDrawActive, onTrackDrawPoint, trackTool, selectedTrackId })
   const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map())
   const platformMoveRef = useRef(onPlatformMove)
   const stationMoveRef = useRef(onStationMove)
@@ -242,7 +245,7 @@ export default function StationsTracksMap({
   const viewTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, onTrackSelect, onTrackPoints, trackDrawActive, onTrackDrawPoint, trackTool, selectedTrackId }
+    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, onTrackSelect, onTrackPoints, onTrackLinkedMove, trackDrawActive, onTrackDrawPoint, trackTool, selectedTrackId }
     platformMoveRef.current = onPlatformMove
     stationMoveRef.current = onStationMove
   })
@@ -741,23 +744,31 @@ export default function StationsTracksMap({
       const element = document.createElement('div')
       element.className = 'track-vertex'
       const handle = new maplibregl.Marker({ element, draggable: true }).setLngLat([point[1], point[0]]).addTo(instance)
+      // Points on other lines that sit on this one move with it, or the track splits into sections.
+      let joined: LinkedVertex[] = []
       const report = () => {
         const dropped = handle.getLngLat()
         // A point dragged near other track lands on it, so a new end joins an old line. Hold Shift to move freely.
+        const skip = new Set([selectedTrackId, ...joined.map((link) => link.id)])
         const snapped = shiftDownRef.current
           ? null
-          : snapToTracks({ lat: dropped.lat, lng: dropped.lng }, trackLinesRef.current, instance.getZoom(), selectedTrackId)
+          : snapToTracks({ lat: dropped.lat, lng: dropped.lng }, trackLinesRef.current, instance.getZoom(), skip)
         const at = snapped ?? { lat: dropped.lat, lng: dropped.lng }
         if (snapped) handle.setLngLat([snapped.lng, snapped.lat])
         const next = (selectedPointsRef.current ?? selectedPoints).map((p) => [...p] as TrackPoint)
         next[index] = [at.lat, at.lng]
         emit(next)
+        if (joined.length) {
+          handlers.current.onTrackLinkedMove?.(joined.map((link) => ({ ...link, point: [at.lat, at.lng] as TrackPoint })))
+        }
       }
       handle.on('drag', report)
       handle.on('dragend', report)
       let dragged = false
       handle.on('dragstart', () => {
         dragged = true
+        const start = (selectedPointsRef.current ?? selectedPoints)[index]
+        joined = start ? linkedVertices(start, trackLinesRef.current, selectedTrackId) : []
       })
       const removeThis = () => {
         const current = selectedPointsRef.current ?? selectedPoints

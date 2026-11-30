@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { junctionEdits, metresPerPixel, snapToTracks, type SnapLine } from './trackSnap'
+import { junctionEdits, linkedVertices, metresPerPixel, snapToTracks, type SnapLine } from './trackSnap'
 
 const line: SnapLine = { id: 'A', points: [[53.8, -1.5], [53.8, -1.499], [53.8, -1.498]] }
 
@@ -46,5 +46,24 @@ describe('junctionEdits', () => {
   it('does nothing when the end already sits on a point, or on no line', () => {
     expect(junctionEdits([[53.8, -1.499], [53.801, -1.499]], [line], 'NEW')).toEqual({})
     expect(junctionEdits([[53.9, -1.4], [53.91, -1.4]], [line], 'NEW')).toEqual({})
+  })
+})
+
+describe('linkedVertices', () => {
+  it('finds other lines that meet at a point, by line and point', () => {
+    const next: SnapLine = { id: 'B', points: [[53.8, -1.498], [53.801, -1.497]] }
+    const far: SnapLine = { id: 'C', points: [[53.9, -1.5], [53.91, -1.5]] }
+    expect(linkedVertices([53.8, -1.498], [line, next, far], 'A')).toEqual([{ id: 'B', index: 0 }])
+    expect(linkedVertices([53.8, -1.498], [line, next, far], 'B')).toEqual([{ id: 'A', index: 2 }])
+  })
+
+  it('ignores hidden lines and points that only pass close', () => {
+    const near: SnapLine = { id: 'B', points: [[53.80003, -1.498]] }
+    expect(linkedVertices([53.8, -1.498], [{ ...near, hidden: true }], 'A')).toEqual([])
+    expect(linkedVertices([53.8, -1.498], [near], 'A')).toEqual([])
+  })
+
+  it('does not snap to lines it is told to skip', () => {
+    expect(snapToTracks({ lat: 53.8, lng: -1.499 }, [line], 17, new Set(['A']))).toBeNull()
   })
 })
