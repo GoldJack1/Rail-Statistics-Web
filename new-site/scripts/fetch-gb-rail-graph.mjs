@@ -1,62 +1,89 @@
 /**
- * Download Great Britain route=train ways from OpenStreetMap and write the
- * compact line file the Tracks map routes on.
+ * Download every running line in Great Britain and Northern Ireland from
+ * OpenStreetMap and write the compact line file the Tracks map routes on.
  *
- *   node scripts/fetch-gb-rail-graph.mjs
+ *   node scripts/fetch-gb-rail-graph.mjs [cacheDir]
+ *
+ * Kept: every railway=rail and railway=preserved way, so heritage lines,
+ * sidings, yards, spurs, crossovers and industrial track are all in.
+ * Left out: old and closed lines (disused, abandoned, razed, construction).
+ * Each tile is saved in the cache directory, so a failed run carries on.
  */
 import fs from 'node:fs'
+import path from 'node:path'
 
-const boxes = [
-  ['ni', 54.0, -8.2, 55.4, -5.3],
-  ['scotland-n', 57.2, -7.6, 60.9, -0.6],
-  ['scotland-s', 54.8, -6.0, 57.4, -1.4],
-  ['north', 53.6, -3.6, 55.2, 0.2],
-  ['northwest', 53.2, -3.6, 54.6, -1.4],
-  ['wales', 51.3, -5.6, 53.4, -2.8],
-  ['midlands', 52.2, -2.6, 53.6, 0.4],
-  ['east', 51.6, -0.6, 53.2, 1.8],
-  ['southwest', 49.9, -6.4, 51.6, -2.2],
-  ['south', 50.6, -2.3, 51.6, 1.5],
-  ['london', 51.2, -0.6, 51.9, 0.4],
-]
+const cacheDir = path.resolve(process.argv[2] || '.cache/overpass-rail')
+fs.mkdirSync(cacheDir, { recursive: true })
+
+// Tiles of 0.5 by 0.75 degrees over the whole country.
+const SOUTH = 49.9
+const NORTH = 60.9
+const WEST = -8.3
+const EAST = 1.9
+const STEP_LAT = 0.5
+const STEP_LON = 0.75
 
 const headers = {
   'Content-Type': 'application/x-www-form-urlencoded',
   'User-Agent': 'RailStatisticsWebsite/1.0 (+https://railstatistics.co.uk)',
 }
-const url = 'https://overpass.openstreetmap.fr/api/interpreter'
-const byId = new Map()
+const endpoints = ['https://overpass.openstreetmap.fr/api/interpreter', 'https://overpass-api.de/api/interpreter']
 
-for (const [name, s, w, n, e] of boxes) {
-  const query = `[out:json][timeout:90];
-relation["route"="train"](${s},${w},${n},${e});
-way(r)["railway"="rail"];
-out geom;`
-  let ok = false
-  for (let attempt = 1; attempt <= 3 && !ok; attempt++) {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: 'data=' + encodeURIComponent(query),
-      signal: AbortSignal.timeout(120000),
-    })
-    if (!res.ok) {
-      console.log(name, res.status)
-      await new Promise((resolve) => setTimeout(resolve, 4000 * attempt))
-      continue
-    }
-    const json = await res.json()
-    for (const el of json.elements || []) {
-      if (el.type === 'way' && el.id) byId.set(el.id, el)
-    }
-    console.log(name, (json.elements || []).length)
-    ok = true
-  }
-  if (!ok) throw new Error(`Overpass failed for ${name}`)
+function query(s, w, n, e) {
+  const box = `${s},${w},${n},${e}`
+  return `[out:json][timeout:120];
+way["railway"~"^(rail|preserved)$"](${box});
+out tags geom;`
 }
 
-const raw = 'public/data/gb-passenger-rail.overpass.json'
-fs.mkdirSync('public/data', { recursive: true })
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function fetchTile(file, s, w, n, e) {
+  if (fs.existsSync(file)) return
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    const url = endpoints[(attempt - 1) % endpoints.length]
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: 'data=' + encodeURIComponent(query(s, w, n, e)),
+        signal: AbortSignal.timeout(180000),
+      })
+      if (res.ok) {
+        const text = await res.text()
+        JSON.parse(text)
+        fs.writeFileSync(file, text)
+        return
+      }
+      console.log('  retry', res.status, url)
+    } catch (error) {
+      console.log('  retry', String(error).slice(0, 80))
+    }
+    await sleep(5000 * attempt)
+  }
+  throw new Error(`Overpass failed for ${file}`)
+}
+
+let tiles = 0
+for (let s = SOUTH; s < NORTH; s += STEP_LAT) {
+  for (let w = WEST; w < EAST; w += STEP_LON) {
+    const name = `${s.toFixed(2)}_${w.toFixed(2)}.json`
+    await fetchTile(path.join(cacheDir, name), s, w, s + STEP_LAT, w + STEP_LON)
+    tiles++
+    await sleep(300)
+  }
+  console.log('lat', s.toFixed(2), 'done', tiles, 'tiles')
+}
+
+const byId = new Map()
+for (const name of fs.readdirSync(cacheDir)) {
+  if (!name.endsWith('.json')) continue
+  const json = JSON.parse(fs.readFileSync(path.join(cacheDir, name), 'utf8'))
+  for (const el of json.elements || []) {
+    if (el.type === 'way' && el.id) byId.set(el.id, el)
+  }
+}
+const raw = path.join(cacheDir, 'all-ways.json')
 fs.writeFileSync(raw, JSON.stringify({ elements: [...byId.values()] }))
 console.log('ways', byId.size)
 await import('./build-gb-rail-graph.mjs')

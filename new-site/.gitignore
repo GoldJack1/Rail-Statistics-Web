@@ -53,3 +53,4 @@ next-env.d.ts
 
 # Local formation-diagram dataset (regenerable, not used by the site).
 /data/formation-images/
+.cache/

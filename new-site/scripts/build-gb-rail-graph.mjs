@@ -1,56 +1,84 @@
 /**
- * Turn an Overpass `out geom` download of GB route=train ways into the compact
- * line file the service map routes on. Run after saving the Overpass JSON:
+ * Turn the Overpass `out geom` download of GB running lines into the compact
+ * line file the service map routes on. Run by fetch-gb-rail-graph.mjs, or by hand:
  *
- *   node scripts/build-gb-rail-graph.mjs public/data/gb-passenger-rail.overpass.json
+ *   node scripts/build-gb-rail-graph.mjs [.cache/overpass-rail/all-ways.json]
+ *
+ * Every way keeps its own ends, so the joins between ways stay exact. Points
+ * on a straight run are dropped, so a curve keeps its shape within a metre.
  */
 import fs from 'node:fs'
 
-const source = process.argv[2] || 'public/data/gb-passenger-rail.overpass.json'
+const given = process.argv[2] || '.cache/overpass-rail'
+const source = fs.statSync(given).isDirectory() ? `${given}/all-ways.json` : given
 const target = 'public/data/gb-passenger-rail.json'
-const MIN_M = 40
+/** Straight to within this many metres. */
+const TOLERANCE_M = 0.8
 
-function metres(a, b) {
-  const rad = Math.PI / 180
-  const dLat = (b[1] - a[1]) * rad
-  const dLon = (b[0] - a[0]) * rad
-  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLon / 2) ** 2
-  return 12742000 * Math.asin(Math.min(1, Math.sqrt(x)))
+const M_PER_DEG = 111320
+
+/** Metres from the line through a and b, in a flat local frame. */
+function offLine(p, a, b, cos) {
+  const ax = a[0] * cos * M_PER_DEG
+  const ay = a[1] * M_PER_DEG
+  const bx = b[0] * cos * M_PER_DEG
+  const by = b[1] * M_PER_DEG
+  const px = p[0] * cos * M_PER_DEG
+  const py = p[1] * M_PER_DEG
+  const dx = bx - ax
+  const dy = by - ay
+  const len2 = dx * dx + dy * dy
+  if (len2 === 0) return Math.hypot(px - ax, py - ay)
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2))
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy))
 }
 
-function thin(coords) {
-  if (coords.length < 2) return []
-  const out = [coords[0]]
-  for (let i = 1; i < coords.length - 1; i++) {
-    if (metres(out[out.length - 1], coords[i]) >= MIN_M) out.push(coords[i])
+/** Douglas-Peucker, without recursion. The two ends always stay. */
+function simplify(coords) {
+  if (coords.length < 3) return coords
+  const cos = Math.cos((coords[0][1] * Math.PI) / 180)
+  const keep = new Uint8Array(coords.length)
+  keep[0] = 1
+  keep[coords.length - 1] = 1
+  const stack = [[0, coords.length - 1]]
+  while (stack.length) {
+    const [from, to] = stack.pop()
+    let worst = -1
+    let at = -1
+    for (let i = from + 1; i < to; i++) {
+      const d = offLine(coords[i], coords[from], coords[to], cos)
+      if (d > worst) {
+        worst = d
+        at = i
+      }
+    }
+    if (at > 0 && worst > TOLERANCE_M) {
+      keep[at] = 1
+      stack.push([from, at], [at, to])
+    }
   }
-  const last = coords[coords.length - 1]
-  if (metres(out[out.length - 1], last) > 1) out.push(last)
-  return out.length >= 2 ? out : []
+  return coords.filter((_, i) => keep[i])
 }
 
 const raw = JSON.parse(fs.readFileSync(source, 'utf8'))
 const lines = []
+let before = 0
 for (const el of raw.elements || []) {
   if (!el.geometry || el.geometry.length < 2) continue
   const coords = []
   for (const point of el.geometry) {
     if (!Number.isFinite(point.lon) || !Number.isFinite(point.lat)) continue
-    coords.push([Math.round(point.lon * 1e5) / 1e5, Math.round(point.lat * 1e5) / 1e5])
+    const pair = [Math.round(point.lon * 1e6) / 1e6, Math.round(point.lat * 1e6) / 1e6]
+    const last = coords[coords.length - 1]
+    if (last && last[0] === pair[0] && last[1] === pair[1]) continue
+    coords.push(pair)
   }
-  const kept = thin(coords)
+  before += coords.length
+  const kept = simplify(coords)
   if (kept.length >= 2) lines.push(kept)
 }
 
-// route=train omits some passenger chords that OSM files only under route=railway.
-const extraPath = 'public/data/gb-rail-extra-lines.json'
-if (fs.existsSync(extraPath)) {
-  const extra = JSON.parse(fs.readFileSync(extraPath, 'utf8'))
-  for (const line of extra.lines || []) {
-    if (Array.isArray(line) && line.length >= 2) lines.push(line)
-  }
-}
-
 fs.writeFileSync(target, JSON.stringify({ lines }))
+const points = lines.reduce((sum, line) => sum + line.length, 0)
 const bytes = fs.statSync(target).size
-console.log(`${lines.length} lines, ${(bytes / 1e6).toFixed(1)} MB -> ${target}`)
+console.log(`${lines.length} lines, ${before} -> ${points} points, ${(bytes / 1e6).toFixed(1)} MB -> ${target}`)
