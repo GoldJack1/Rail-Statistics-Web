@@ -97,8 +97,8 @@ export default function TrackEditorPanel({
           <TXTINPWideButton
             value={(selected.only ?? []).join(', ')}
             onChange={(value) => onOnly(selected.id, value)}
-            placeholder="Only for services calling at (TIPLOC)"
-            ariaLabel="Limit this track to services calling at these TIPLOCs"
+            placeholder="Only for services calling or passing (TIPLOC)"
+            ariaLabel="Limit this track to services that call at or pass these TIPLOCs"
             maxLength={120}
             uppercase
           />
