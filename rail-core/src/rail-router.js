@@ -618,28 +618,6 @@ function pathMetres(path) {
   return total;
 }
 
-/**
- * A gate is a line a person drew across the tracks of a junction, and it often stops short of the outer track on one side.
- * It is taken a little beyond each end, so the tracks beside the ones it crosses are found too.
- */
-const GATE_REACH_M = 26;
-
-function reachedGate(gate) {
-  if (gate.length < 2) return gate;
-  const out = gate.map((p) => [p[0], p[1]]);
-  const stretch = (tip, next) => {
-    const cos = Math.cos((tip[0] * Math.PI) / 180);
-    const dx = (tip[1] - next[1]) * cos * M_PER_DEG;
-    const dy = (tip[0] - next[0]) * M_PER_DEG;
-    const length = Math.hypot(dx, dy);
-    if (length < 0.5) return tip;
-    return [tip[0] + (dy / length) * (GATE_REACH_M / M_PER_DEG), tip[1] + (dx / length) * (GATE_REACH_M / (M_PER_DEG * cos))];
-  };
-  out[0] = stretch(gate[0], gate[1]);
-  out[out.length - 1] = stretch(gate[gate.length - 1], gate[gate.length - 2]);
-  return out;
-}
-
 /** Where the segments p-q and a-b cross, as `[lat, lng]`, or null. Points are `[lat, lng]`. */
 function crossPoint(p, q, a, b) {
   const d = (q[1] - p[1]) * (b[0] - a[0]) - (q[0] - p[0]) * (b[1] - a[1]);
@@ -651,8 +629,7 @@ function crossPoint(p, q, a, b) {
 }
 
 /** Every place a track crosses a gate, the line drawn across the tracks at a junction. A point is `[lat, lng]`. */
-export function gateCrossings(net, drawn) {
-  const gate = reachedGate(drawn);
+export function gateCrossings(net, gate) {
   const found = [];
   const seen = new Set();
   for (let g = 1; g < gate.length; g++) {
