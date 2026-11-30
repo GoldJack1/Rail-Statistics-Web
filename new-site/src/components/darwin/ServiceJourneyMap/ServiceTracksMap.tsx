@@ -21,7 +21,7 @@ import {
 } from '../../../utils/serviceJourneyMap'
 import {
   canonicalTracksBasemap,
-  OPENRAILWAYMAP_MAX_ZOOM,
+  RAIL_MAX_ZOOM,
   TRACKS_BASEMAP_GROUPS,
   TRACKS_RAIL_CREDIT,
   tracksBasemapCredit,
@@ -30,7 +30,7 @@ import {
   tracksRouteCasing,
   type TracksBasemap,
 } from '../../../utils/tracksDarkStyle'
-import { attachRailLayers } from '../../../utils/trackOverridesOverlay'
+import { attachRailLayers } from '../../../utils/ourRail'
 import { ensurePmtiles } from '../../../utils/pmtilesProtocol'
 import { routeTracksJourney, splitRouteGaps } from '../../../utils/tracksRailRoute'
 import type { ServiceDetail, ServiceStop } from '../../../types/darwin'
@@ -336,7 +336,7 @@ export function ServiceTracksMap({
       center: center as [number, number],
       zoom: 5,
       minZoom: 4,
-      maxZoom: rails ? OPENRAILWAYMAP_MAX_ZOOM : 16,
+      maxZoom: rails ? RAIL_MAX_ZOOM : 16,
       maxCanvasSize: [8192, 8192],
       attributionControl: false,
       fadeDuration: 0,
@@ -496,7 +496,7 @@ export function ServiceTracksMap({
     const key = `${basemap}:${routeMode}`
     if (!map || appliedStyle.current === key) return
     appliedStyle.current = key
-    map.setMaxZoom(routeMode === 'rail' ? OPENRAILWAYMAP_MAX_ZOOM : 16)
+    map.setMaxZoom(routeMode === 'rail' ? RAIL_MAX_ZOOM : 16)
     map.setStyle(tracksMapStyle(basemap, routeMode === 'rail'))
   }, [basemap, routeMode])
 

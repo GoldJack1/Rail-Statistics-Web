@@ -74,25 +74,8 @@ function toLonLat(points) {
   return points.map(([lat, lng]) => [lng, lat]);
 }
 
-/** The lines the graph is built from: imported, minus hidden, edited ones swapped, plus added. */
-export function effectiveLines(baseLines) {
-  const { added, edited, hidden } = readBody();
-  const gone = new Set(hidden);
-  const out = [];
-  for (const line of baseLines) {
-    const id = lineId(line);
-    if (gone.has(id)) continue;
-    const edit = edited[id];
-    out.push(edit && Array.isArray(edit.points) && edit.points.length >= 2 ? toLonLat(edit.points) : line);
-  }
-  for (const item of Object.values(added)) {
-    if (Array.isArray(item?.points) && item.points.length >= 2) out.push(toLonLat(item.points));
-  }
-  return out;
-}
-
 /**
- * The lines a service calling or passing `tiplocs` runs on: as effectiveLines, but a hand edit limited
+ * The lines a service calling or passing `tiplocs` runs on: as the imported lines, but a hand edit limited
  * to certain TIPLOCs is left out unless the service meets one of them.
  */
 export function effectiveLinesFor(baseLines, tiplocs) {
@@ -120,59 +103,6 @@ export function restrictedKey(tiplocs) {
     if (Array.isArray(item?.only) && item.only.length && appliesTo(item, tiplocs)) ids.push(id);
   }
   return ids.sort().join(",");
-}
-
-/**
- * The hand-drawn and reshaped lines for the maps to draw, as `[lat, lng]` points, and `masks`: the
- * imported lines they replace or that were hidden, for the maps to take out of their tiles.
- */
-export function publicTrackOverrides(baseLines = []) {
-  const { added, edited, hidden } = readBody();
-  const out = { added: [], edited: [], masks: [], revision: trackOverridesStamp() };
-  for (const [id, item] of Object.entries(added)) {
-    if (Array.isArray(item?.points) && item.points.length >= 2) out.added.push({ id, points: item.points, ...(item.name ? { name: item.name } : {}) });
-  }
-  for (const [id, item] of Object.entries(edited)) {
-    if (Array.isArray(item?.points) && item.points.length >= 2) out.edited.push({ id, points: item.points });
-  }
-  // The map tiles cannot be edited, so the old track of a reshaped or hidden line is sent for the
-  // maps to take out of the tiles they draw.
-  const maskIds = new Set([...Object.keys(edited), ...hidden]);
-  if (maskIds.size && baseLines.length) {
-    for (const line of baseLines) {
-      if (maskIds.has(lineId(line))) out.masks.push(line.map(([lng, lat]) => [lat, lng]));
-    }
-  }
-  return out;
-}
-
-/**
- * Each reshaped imported line with the line it replaced, as `[lat, lng]` points. `baseLines` are
- * the imported `[[lon, lat], …]` lines. A line the import no longer has is left out.
- */
-export function editedPairs(baseLines) {
-  const { edited } = readBody();
-  const ids = Object.keys(edited);
-  if (!ids.length) return [];
-  const want = new Set(ids);
-  const pairs = [];
-  for (const line of baseLines) {
-    const id = lineId(line);
-    if (!want.has(id)) continue;
-    const points = edited[id]?.points;
-    if (Array.isArray(points) && points.length >= 2) pairs.push({ original: line.map(([lng, lat]) => [lat, lng]), edited: points, only: edited[id]?.only ?? [] });
-  }
-  return pairs;
-}
-
-/** Added and edited lines as `[lat, lng]` points, with a stamp that changes when the file does. */
-export function overrideLines(tiplocs) {
-  const { added, edited } = readBody();
-  const lines = [];
-  for (const item of [...Object.values(added), ...Object.values(edited)]) {
-    if (Array.isArray(item?.points) && item.points.length >= 2 && appliesTo(item, tiplocs)) lines.push(item.points);
-  }
-  return { lines, stamp: trackOverridesStamp() };
 }
 
 /** True when a line has a point in the box or runs across it between two points, as a long straight run does. */

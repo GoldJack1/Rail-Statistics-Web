@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { buildNetwork, routeOnNetwork } from "./rail-router.js";
+import { passengerRailFile } from "./rail-lines.js";
 
 const lat = 53.8;
 const apart = 0.00004; // about 4.5 m
@@ -80,4 +82,14 @@ test("a point on the track beside is not used, but a relaxed retry may use it fo
   // Relaxed, a point between the two lines may use the nearer one that can be reached.
   const between = routeOnNetwork(net, [lat, west], [lat + apart * 0.6, mid], { relaxed: true });
   assert.ok(between, "relaxed, the end finds a reachable track");
+});
+
+test("on the real network a long leg follows the track at close to the direct distance", { skip: !passengerRailFile() }, () => {
+  const net = buildNetwork(JSON.parse(readFileSync(passengerRailFile(), "utf8")).lines);
+  const leeds = [53.7954, -1.5473];
+  const doncaster = [53.5229, -1.1397];
+  const path = routeOnNetwork(net, doncaster, leeds);
+  assert.ok(path, "Doncaster to Leeds has a route");
+  const direct = Math.hypot((leeds[0] - doncaster[0]) * 111320, (leeds[1] - doncaster[1]) * 66000);
+  assert.ok(metres(path) < direct * 1.5, "and it is not far longer than the direct distance");
 });

@@ -17,10 +17,8 @@ import { platformCoordsFor } from "./quai-platforms.js";
 import { gateCrossing } from "./gate-crossing.js";
 import { gatesForRoute, viasForRoute } from "./marker-overrides.js";
 import { readPlatformRules } from "./platform-rules.js";
-import { importedRailLines } from "./passenger-rail.js";
-import { routeLegOnGraph } from "./rail-router.js";
-import { appliesTo, editedPairs, overrideLines, trackOverridesStamp } from "./track-overrides.js";
-import { substituteEdited } from "./edited-geometry.js";
+import { ownRailRoute } from "./rail-router.js";
+import { trackOverridesStamp } from "./track-overrides.js";
 
 const QUERY_READ_ONLY = /^(1|true|yes)$/i.test(String(process.env.QUERY_READ_ONLY || "").trim());
 const QUERY_ENV = String(process.env.QUERY_ENV || (QUERY_READ_ONLY ? "dev" : "live")).trim().toLowerCase();
@@ -658,178 +656,19 @@ async function externalRailRoute(points, { lay = true } = {}) {
   return request;
 }
 
-// ------------------------------------------- hand-edited track
-
-const OVERRIDE_NEAR_M = 250;
-const OVERRIDE_ON_M = 5;
-
-function metresToSegment(point, a, b) {
-  const cos = Math.cos((point[0] * Math.PI) / 180);
-  const px = point[1] * 111_320 * cos;
-  const py = point[0] * 110_540;
-  const ax = a[1] * 111_320 * cos;
-  const ay = a[0] * 110_540;
-  const dx = b[1] * 111_320 * cos - ax;
-  const dy = b[0] * 110_540 - ay;
-  const len2 = dx * dx + dy * dy;
-  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
-  return Math.hypot(px - ax - dx * t, py - ay - dy * t);
-}
-
-/** A hand-edited or hand-drawn line has a point close to the straight line between two stops. */
-export function pairTouchesOverride(a, b, lines) {
-  return lines.some((line) => line.some((point) => metresToSegment(point, a, b) <= OVERRIDE_NEAR_M));
-}
-
-/** The route runs along a hand-edited line: at least two of its points sit on one. */
-export function pathUsesOverride(path, lines) {
-  let on = 0;
-  for (const point of path) {
-    if (lines.some((line) => metresFromPath(line, { lat: point[0], lng: point[1] }) <= OVERRIDE_ON_M)) {
-      on += 1;
-      if (on >= 2) return true;
-    }
-  }
-  return false;
-}
-
-function joinLegs(legs) {
-  const out = [];
-  for (const leg of legs) {
-    if (!out.length) out.push(...leg);
-    else out.push(...leg.slice(1));
-  }
-  return out;
-}
-
 /**
- * A line through the points that uses the hand-edited track where it matters. The public rail
- * router cannot know about track we draw or move, so a leg between two stops with edited track
- * beside it is routed on our own graph, which has the edits in. It is used only when that route
- * actually runs along the edited track. Every other leg is asked of the rail router as before.
- * Null when no leg needs it, so the ordinary route stands.
- */
-export async function routeWithTrackOverrides(points, options = {}, external = externalRailRoute, onGraph = routeLegOnGraph) {
-  const { lines } = overrideLines(options.tiplocs);
-  if (!lines.length || points.length < 2) return null;
-  const touching = [];
-  for (let i = 1; i < points.length; i++) touching.push(pairTouchesOverride(points[i - 1], points[i], lines));
-  if (!touching.some(Boolean)) return null;
-  const legs = [];
-  let i = 0;
-  let usedGraph = false;
-  while (i < touching.length) {
-    if (!touching[i]) {
-      let end = i;
-      while (end + 1 < touching.length && !touching[end + 1]) end += 1;
-      const run = points.slice(i, end + 2);
-      const path = await external(run, options);
-      if (!path) return null;
-      legs.push(path);
-      i = end + 1;
-      continue;
-    }
-    const own = await onGraph(points[i], points[i + 1]).catch(() => null);
-    if (own && pathUsesOverride(own, lines)) {
-      legs.push(own);
-      usedGraph = true;
-    } else {
-      const path = await external([points[i], points[i + 1]], options);
-      if (!path) return null;
-      legs.push(path);
-    }
-    i += 1;
-  }
-  return usedGraph ? joinLegs(legs) : null;
-}
-
-const OWN_LEG_SLACK = 1.8;
-
-/** The most a leg may run on our rails. A long leg may go round by the junction the timetable names, so it gets more room. */
-function legAllowance(direct) {
-  return direct < 1000 ? direct * OWN_LEG_SLACK + 300 : direct * 2.4 + 1000;
-}
-
-/**
- * The line through every point on our own rail geometry, changing track only at junctions. Every leg
- * must be found and sensible, or the whole answer is null and the public router is asked instead.
- * Off unless OWN_RAIL_ROUTING is set, so it can be tried on one install first.
- */
-export async function ownRailRoute(points, onGraph = routeLegOnGraph, options = {}) {
-  const legs = [];
-  let from = 0;
-  for (let i = 1; i < points.length; i++) {
-    const attempt = async (relaxed) => {
-      const leg = await onGraph(points[from], points[i], { ...options, relaxed });
-      let along = 0;
-      if (leg) for (let k = 1; k < leg.length; k++) along += metresBetween(leg[k - 1], leg[k]);
-      const direct = metresBetween(points[from], points[i]);
-      // A route far longer than the way between its ends has gone round, not along.
-      return { leg, along, direct, sensible: !!leg && leg.length >= 2 && along <= legAllowance(direct) };
-    };
-    let result = await attempt(false);
-    // The first or last stop of a service must be reached. If its own track cannot be, the nearest track that can is used.
-    const isEnd = from === 0 || i === points.length - 1;
-    if (!result.sensible && isEnd) {
-      const relaxed = await attempt(true);
-      if (relaxed.sensible) result = relaxed;
-    }
-    const { leg, along, direct, sensible } = result;
-    if (sensible) {
-      legs.push(leg);
-      from = i;
-      continue;
-    }
-    // A waypoint in the middle that the rails cannot reach is left out, so the line still follows our track.
-    // The first and last points must be reached.
-    if (i < points.length - 1) {
-      console.log(`own rail route: point ${i} left out, ${leg ? `${Math.round(along)} m against ${Math.round(direct)} m direct` : "no leg"}`);
-      continue;
-    }
-    console.log(`own rail route: last leg ${i} missed, ${leg ? `${Math.round(along)} m against ${Math.round(direct)} m direct` : "no leg"}`);
-    return null;
-  }
-  return legs.length ? joinLegs(legs) : null;
-}
-
-/**
- * One rail route through every point, on the left-hand line, using hand-edited track where a leg
- * runs beside it. A miss is null. See externalRailRoute for the public router.
+ * One rail route through every point, along our own rail: see rail-router.js. Only when that cannot
+ * draw it is the public rail router asked, which knows nothing of our track. A miss is null.
  */
 export async function requestRailRoute(points, options = {}) {
   if (points.length < 2) return null;
-  if (/^(1|true|yes)$/i.test(String(process.env.OWN_RAIL_ROUTING || "").trim())) {
-    const own = await ownRailRoute(points, undefined, { tiplocs: options.tiplocs }).catch((error) => {
-      console.warn("own rail route", error instanceof Error ? error.message : error);
-      return null;
-    });
-    if (own) return own;
-    console.log(`own rail route missed for ${points.length} points, the public router is used`);
-  }
-  const patched = await routeWithTrackOverrides(points, options).catch((error) => {
-    console.warn("track override route", error instanceof Error ? error.message : error);
+  const own = await ownRailRoute(points, undefined, { tiplocs: options.tiplocs }).catch((error) => {
+    console.warn("own rail route", error instanceof Error ? error.message : error);
     return null;
   });
-  const path = patched ?? (await externalRailRoute(points, options));
-  return path ? laidOnEditedTrack(path, options.tiplocs) : path;
-}
-
-const pairsCache = { stamp: -1, pairs: [] };
-
-/** Where the route ran along imported track that was reshaped by hand, it follows the reshaped line. */
-function laidOnEditedTrack(path, tiplocs) {
-  try {
-    const stamp = trackOverridesStamp();
-    if (pairsCache.stamp !== stamp) {
-      pairsCache.pairs = stamp ? editedPairs(importedRailLines()) : [];
-      pairsCache.stamp = stamp;
-    }
-    const pairs = pairsCache.pairs.filter((pair) => appliesTo(pair, tiplocs));
-    return pairs.length ? substituteEdited(path, pairs) : path;
-  } catch (error) {
-    console.warn("edited track", error instanceof Error ? error.message : error);
-    return path;
-  }
+  if (own) return own;
+  console.log(`own rail route missed for ${points.length} points, the public router is used`);
+  return externalRailRoute(points, options);
 }
 
 function bearing(a, b) {

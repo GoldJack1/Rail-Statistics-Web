@@ -28,12 +28,11 @@ import { isStationVisibleInTimelineStep, type SuperTramTimelineCutoff } from '..
 import { STATIONS_MAP_EMPTY_CENTER, STATIONS_MAP_FIT_MAX_ZOOM, STATIONS_MAP_SINGLE_STATION_ZOOM } from '../../utils/mapsFitBounds'
 import { linkedVertices, snapToTracks, snapWithin, metresPerPixel, type LinkedVertex } from '../../utils/trackSnap'
 import { adminIdToken } from '../../utils/adminIdToken'
-import { attachRailLayers, invalidateTrackOverrides, refreshTrackOverrides, setTrackOverridesVisible } from '../../utils/trackOverridesOverlay'
-import { setOurRailVisible } from '../../utils/ourRail'
+import { attachRailLayers, invalidateRail, refreshRail, setRailVisible } from '../../utils/ourRail'
 import { tracksRailInk } from '../../utils/tracksDarkStyle'
 import {
   canonicalTracksBasemap,
-  OPENRAILWAYMAP_MAX_ZOOM,
+  RAIL_MAX_ZOOM,
   TRACKS_ADMIN_BASEMAP_GROUP,
   TRACKS_BASEMAP_GROUPS,
   TRACKS_RAIL_CREDIT,
@@ -321,7 +320,7 @@ export default function StationsTracksMap({
       center: saved ? [saved.lng, saved.lat] : [STATIONS_MAP_EMPTY_CENTER[1], STATIONS_MAP_EMPTY_CENTER[0]],
       zoom: saved ? saved.zoom : 5,
       minZoom: 3,
-      maxZoom: OPENRAILWAYMAP_MAX_ZOOM,
+      maxZoom: RAIL_MAX_ZOOM,
       maxCanvasSize: [8192, 8192],
       attributionControl: false,
       fadeDuration: 0,
@@ -950,12 +949,11 @@ export default function StationsTracksMap({
       for (const id of ['track-hit', 'track-line']) {
         if (instance.getLayer(id)) instance.setLayoutProperty(id, 'visibility', viewMode === 'track' ? 'visible' : 'none')
       }
-      // Edited and drawn track shows in every view but the editor, which draws it itself.
-      setOurRailVisible(instance, viewMode !== 'track')
-      setTrackOverridesVisible(instance, false)
+      // The rail, with the hand edits in, shows in every view but the editor, which draws it itself.
+      setRailVisible(instance, viewMode !== 'track')
       if (viewMode !== 'track') {
-        invalidateTrackOverrides()
-        void refreshTrackOverrides(instance)
+        invalidateRail()
+        void refreshRail(instance)
       }
     }
     apply()

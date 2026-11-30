@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from 'react'
 import { fetchDarwin } from '@/utils/darwinReadyFetch'
 import { adminIdToken } from '@/utils/adminIdToken'
 import { junctionEdits } from '@/utils/trackSnap'
-import { invalidateTrackOverrides } from '@/utils/trackOverridesOverlay'
+import { invalidateRail } from '@/utils/ourRail'
 
 export type TrackPoint = [number, number]
 export type TrackSource = 'imported' | 'edited' | 'hidden' | 'added'
@@ -224,8 +224,8 @@ export function useTrackEditor() {
         return
       }
       after?.()
-      invalidateTrackOverrides()
-      setMessage(`${done}${body?.mirrored ? ' on dev and live' : ''}. Routes using our rail graph pick it up within a minute.`)
+      invalidateRail()
+      setMessage(`${done}${body?.mirrored ? ' on dev and live' : ''}. Service lines use it from the next time they are drawn.`)
       refresh()
     } catch {
       setMessage('Failed. Check your connection and try again.')

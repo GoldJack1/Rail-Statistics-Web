@@ -20,8 +20,10 @@ import { computeServiceLocation, locationIsFresh } from "./location.js";
 import { osgbToWgs84 } from "./osgb.js";
 import { ensureDayImported, ridNeedsHsp, ridsNeedHsp, startBoardHspFill } from "./ensure-history-day.js";
 import { consistDocument, consistFromOrigin, endOfDayMilesForUnit, lookupConsist, normalizePtacVehicles, unitIdsFromConsistRow } from "./ptac-apply.js";
-import { ensurePassengerRail, importedRailLines, passengerRailRevision, routePassengerJourney } from "./passenger-rail.js";
-import { listTracks, networkJson, publicTrackOverrides, saveTracks, trackOverridesStamp } from "./track-overrides.js";
+import { importedRailLines } from "./rail-lines.js";
+import { journeyRouteReady, journeyRouteRevision, routePassengerJourney } from "./journey-route.js";
+import { warmRailRouter } from "./rail-router.js";
+import { listTracks, networkJson, saveTracks, trackOverridesStamp } from "./track-overrides.js";
 import { platformCoords } from "./quai-platforms.js";
 import { readPlatformRules, savePlatformFixes } from "./platform-rules.js";
 import { listMarkers, overrideGrid, overridesForSite, saveMarkers } from "./marker-overrides.js";
@@ -1465,13 +1467,13 @@ const server = createServer(async (req, res) => {
         json(res, 400, { error: "points must be 2 to 80 [lat, lng] pairs" });
         return;
       }
-      const ready = await ensurePassengerRail();
+      const ready = await journeyRouteReady();
       if (!ready) {
-        json(res, 200, { ready: false, segments: [], revision: passengerRailRevision() });
+        json(res, 200, { ready: false, segments: [], revision: journeyRouteRevision() });
         return;
       }
       const segments = await routePassengerJourney(points);
-      json(res, 200, { ready: true, segments, revision: passengerRailRevision() }, {
+      json(res, 200, { ready: true, segments, revision: journeyRouteRevision() }, {
         "cache-control": "public, max-age=300",
       });
       return;
@@ -1512,7 +1514,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (url.pathname === "/api/track-overrides" && req.method === "GET") {
-      json(res, 200, publicTrackOverrides(importedRailLines()), { "cache-control": "public, max-age=30" });
+      json(res, 200, { revision: trackOverridesStamp() }, { "cache-control": "public, max-age=30" });
       return;
     }
     if (url.pathname === "/api/admin/tracks" && req.method === "GET") {
@@ -1531,7 +1533,7 @@ const server = createServer(async (req, res) => {
         json(res, 400, { error: saved.error }, { "cache-control": "no-store" });
         return;
       }
-      void ensurePassengerRail();
+      void warmRailRouter();
       json(res, 200, saved, { "cache-control": "no-store" });
       return;
     }
@@ -1615,7 +1617,6 @@ function warmDevQuery() {
 }
 
 warmDevQuery();
-void ensurePassengerRail();
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`rail-core query on 127.0.0.1:${PORT} (${QUERY_ENV_LABEL})`);

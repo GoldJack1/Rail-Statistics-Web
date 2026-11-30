@@ -63,8 +63,40 @@ function toCollection(network: Network): GeoJSON.FeatureCollection {
   }
 }
 
+const REVISION_CACHE_MS = 60_000
+let revision: { at: number; value: number } | null = null
+let revisionPending: Promise<number> | null = null
+
+/** The revision of the rail the server holds. It changes when a hand edit is saved, and names the network file. */
+export function railRevision(): number {
+  return revision?.value ?? 0
+}
+
+/** Forget the kept revision, so the next read asks the server. Called after a save. */
+export function invalidateRail(): void {
+  revision = null
+}
+
+async function loadRevision(): Promise<number> {
+  if (revision && Date.now() - revision.at < REVISION_CACHE_MS) return revision.value
+  if (!revisionPending) {
+    revisionPending = fetchDarwin('/api/darwin/track-overrides')
+      .then(async (response) => (response.ok ? ((await response.json()) as { revision?: number }) : null))
+      .catch(() => null)
+      .then((body) => {
+        const value = Number(body?.revision ?? revision?.value ?? 0)
+        revision = { at: Date.now(), value }
+        return value
+      })
+      .finally(() => {
+        revisionPending = null
+      })
+  }
+  return revisionPending
+}
+
 /** The network for a revision. A newer revision replaces the kept copy. */
-export async function loadOurRail(revision: number): Promise<GeoJSON.FeatureCollection> {
+async function loadOurRail(revision: number): Promise<GeoJSON.FeatureCollection> {
   if (loaded && loaded.revision === revision) return loaded.data
   if (!pending) {
     pending = fetchDarwin(`/api/darwin/track-network?rev=${revision}`)
@@ -83,7 +115,7 @@ export async function loadOurRail(revision: number): Promise<GeoJSON.FeatureColl
 }
 
 /** Adds the rail layer, under the place names, and fills it when the network arrives. Safe to call again after a style change. */
-export function attachOurRail(map: MapLibreMap, ink: string, revision: number, visible = true): void {
+function attachOurRail(map: MapLibreMap, ink: string, visible: boolean): void {
   if (!map.getSource(SOURCE)) {
     map.addSource(SOURCE, { type: 'geojson', data: loaded?.data ?? EMPTY, tolerance: 0.1, buffer: 32 })
     const firstLabel = map.getStyle().layers?.find((layer) => layer.type === 'symbol')?.id
@@ -120,16 +152,24 @@ export function attachOurRail(map: MapLibreMap, ink: string, revision: number, v
   } else {
     map.setPaintProperty(LAYER, 'line-color', ink)
   }
-  // The revision comes from the overrides answer. Without it the caller fetches once that has arrived.
-  if (revision || loaded) void refreshOurRail(map, revision || loaded?.revision || 0)
 }
 
-export async function refreshOurRail(map: MapLibreMap, revision: number): Promise<void> {
-  const data = await loadOurRail(revision)
+/** Draws the network on a map, asking the server which revision to fetch. */
+export async function refreshRail(map: MapLibreMap): Promise<void> {
+  const data = await loadOurRail(await loadRevision())
   ;(map.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(data)
 }
 
-export function setOurRailVisible(map: MapLibreMap, visible: boolean): void {
+/**
+ * The rail on a map: our own geometry, with the hand edits in, so the maps and the router use the same
+ * track. Safe to call again after a style change.
+ */
+export function attachRailLayers(map: MapLibreMap, ink: string, visible = true): void {
+  attachOurRail(map, ink, visible)
+  void refreshRail(map)
+}
+
+export function setRailVisible(map: MapLibreMap, visible: boolean): void {
   for (const id of [LAYER, TRAM_LAYER]) {
     if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none')
   }

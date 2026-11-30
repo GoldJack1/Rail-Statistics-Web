@@ -53,7 +53,7 @@ const BASEMAP_IDS = new Set<string>([
 ])
 
 /** The OpenRailwayMap standard overlay is drawn through zoom 19. */
-export const OPENRAILWAYMAP_MAX_ZOOM = 19
+export const RAIL_MAX_ZOOM = 19
 
 const SATELLITE_TILES =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'

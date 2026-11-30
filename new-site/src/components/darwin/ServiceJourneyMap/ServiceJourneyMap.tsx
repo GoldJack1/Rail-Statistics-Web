@@ -17,13 +17,10 @@ import { resolveTocRouteColor } from '../../../utils/tocOperatorMap'
 import type { ServiceDetail, ServiceStop } from '../../../types/darwin'
 import type { Station } from '../../../types'
 import { mapLocationBanner, portionBannerTitle, type MapLocationBanner } from './mapLocationBanner'
-import { loadGbRailGraph } from '../../../utils/tracksGraphLoad'
 import { ServiceTracksMap, type BranchTrack } from './ServiceTracksMap'
 import type { ServiceViewMode } from '../serviceViewMode'
 import '@/components/darwin/callingPatternTones.css'
 import './ServiceJourneyMap.css'
-
-if (typeof window !== 'undefined') void loadGbRailGraph()
 
 function londonNowRailwaySeconds(): number | null {
   const parts = new Intl.DateTimeFormat('en-GB', {

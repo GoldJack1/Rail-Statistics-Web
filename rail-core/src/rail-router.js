@@ -8,7 +8,7 @@
  * Lines are `[[lng, lat], …]`. A route is `[[lat, lng], …]`.
  */
 import { effectiveLinesFor, restrictedKey, trackOverridesStamp } from "./track-overrides.js";
-import { importedRailLines } from "./passenger-rail.js";
+import { importedRailLines } from "./rail-lines.js";
 
 const M_PER_DEG = 111_320;
 /** A line's loose end this close to another line is joined to it. */
@@ -522,7 +522,73 @@ export async function routeLegOnGraph(from, to, options = {}) {
   return path && path.length >= 2 ? path : null;
 }
 
-// Build the network once the server is up, so the first service map does not wait for it.
-if (/^(1|true|yes)$/i.test(String(process.env.OWN_RAIL_ROUTING || "").trim())) {
-  setTimeout(() => networkFor(undefined).catch((error) => console.warn("rail router warm", error)), 3000).unref();
+/** Builds the base network if it is not built yet. Called at start-up, so the first service map does not wait for it. */
+export function warmRailRouter() {
+  return networkFor(undefined).then(() => true, () => false);
+}
+
+/** Bumped when routes are drawn differently, so a kept copy is asked for again. */
+export const RAIL_ROUTER_REVISION = 1;
+
+setTimeout(() => void warmRailRouter(), 3000).unref();
+
+const OWN_LEG_SLACK = 1.8;
+
+/** The most a leg may run on our rails. A long leg may go round by the junction the timetable names, so it gets more room. */
+function legAllowance(direct) {
+  return direct < 1000 ? direct * OWN_LEG_SLACK + 300 : direct * 2.4 + 1000;
+}
+
+function between(a, b) {
+  return metres(a[0], a[1], b[0], b[1]);
+}
+
+function joinLegs(legs) {
+  const out = [];
+  for (const leg of legs) {
+    if (!out.length) out.push(...leg);
+    else out.push(...leg.slice(1));
+  }
+  return out;
+}
+
+/**
+ * The line through every point on our own rail, changing track only where lines join. Points are
+ * `[lat, lng]`. A waypoint in the middle that the rails cannot reach is left out, so the line still
+ * follows our track. The first and last points must be reached: if their own track cannot be, the
+ * nearest track that can is used. Null when they cannot be reached at all.
+ */
+export async function ownRailRoute(points, onLeg = routeLegOnGraph, options = {}) {
+  const legs = [];
+  let from = 0;
+  for (let i = 1; i < points.length; i++) {
+    const attempt = async (relaxed) => {
+      const leg = await onLeg(points[from], points[i], { ...options, relaxed });
+      let along = 0;
+      if (leg) for (let k = 1; k < leg.length; k++) along += between(leg[k - 1], leg[k]);
+      const direct = between(points[from], points[i]);
+      // A route far longer than the way between its ends has gone round, not along.
+      return { leg, along, direct, sensible: !!leg && leg.length >= 2 && along <= legAllowance(direct) };
+    };
+    let result = await attempt(false);
+    const isEnd = from === 0 || i === points.length - 1;
+    if (!result.sensible && isEnd) {
+      const relaxed = await attempt(true);
+      if (relaxed.sensible) result = relaxed;
+    }
+    const { leg, along, direct, sensible } = result;
+    if (sensible) {
+      legs.push(leg);
+      from = i;
+      continue;
+    }
+    const why = leg ? `${Math.round(along)} m against ${Math.round(direct)} m direct` : "no leg";
+    if (i < points.length - 1) {
+      console.log(`own rail route: point ${i} left out, ${why}`);
+      continue;
+    }
+    console.log(`own rail route: last leg ${i} missed, ${why}`);
+    return null;
+  }
+  return legs.length ? joinLegs(legs) : null;
 }
