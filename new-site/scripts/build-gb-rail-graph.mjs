@@ -91,13 +91,61 @@ for (const el of raw.elements || []) {
   ways.push(coords)
   for (const key of new Set(coords.map(keyOf))) seen.set(key, (seen.get(key) || 0) + 1)
 }
+/**
+ * OpenStreetMap cuts a track into many short ways. Where exactly two ways meet end to end, nothing
+ * branches, so they are one line. Long lines survive a zoomed-out map, short ones are dropped by it.
+ */
+function chain(list) {
+  const ends = new Map()
+  list.forEach((coords, index) => {
+    for (const end of [0, 1]) {
+      const key = keyOf(coords[end ? coords.length - 1 : 0])
+      if (!ends.has(key)) ends.set(key, [])
+      ends.get(key).push([index, end])
+    }
+  })
+  const through = (key, index) => {
+    // Only two ways meet here, both by an end, and no other way passes through.
+    if (seen.get(key) !== 2) return null
+    const here = ends.get(key) || []
+    const other = here.filter(([i]) => i !== index)
+    return here.length === 2 && other.length === 1 ? other[0] : null
+  }
+  const used = new Uint8Array(list.length)
+  const merged = []
+  for (let start = 0; start < list.length; start++) {
+    if (used[start]) continue
+    used[start] = 1
+    let line = list[start].slice()
+    for (let side = 0; side < 2; side++) {
+      for (;;) {
+        const tip = line[line.length - 1]
+        const next = through(keyOf(tip), -1)
+        const hit = (ends.get(keyOf(tip)) || []).find(([i]) => !used[i])
+        if (!next && !hit) break
+        const found = (ends.get(keyOf(tip)) || []).filter(([i]) => !used[i])
+        if (seen.get(keyOf(tip)) !== 2 || found.length !== 1) break
+        const [index, end] = found[0]
+        used[index] = 1
+        const piece = end === 0 ? list[index] : list[index].slice().reverse()
+        line = line.concat(piece.slice(1))
+      }
+      line.reverse()
+    }
+    merged.push(line)
+  }
+  return merged
+}
+
 // A point on more than one way is where they meet.
 const shared = new Set()
 for (const [key, count] of seen) if (count > 1) shared.add(key)
 
+const joined = chain(ways)
+console.log(`${ways.length} ways joined into ${joined.length} lines`)
 const lines = []
 let before = 0
-for (const coords of ways) {
+for (const coords of joined) {
   before += coords.length
   const kept = simplify(coords, shared)
   if (kept.length >= 2) lines.push(kept)

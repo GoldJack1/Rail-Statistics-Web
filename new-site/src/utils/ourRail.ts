@@ -97,7 +97,7 @@ export async function loadOurRail(revision: number): Promise<GeoJSON.FeatureColl
 /** Adds the rail layer, under the place names, and fills it when the network arrives. Safe to call again after a style change. */
 export function attachOurRail(map: MapLibreMap, ink: string, revision: number, visible = true): void {
   if (!map.getSource(SOURCE)) {
-    map.addSource(SOURCE, { type: 'geojson', data: loaded?.data ?? EMPTY, tolerance: 0.6, buffer: 32 })
+    map.addSource(SOURCE, { type: 'geojson', data: loaded?.data ?? EMPTY, tolerance: 0.1, buffer: 32 })
     const firstLabel = map.getStyle().layers?.find((layer) => layer.type === 'symbol')?.id
     map.addLayer(
       {
