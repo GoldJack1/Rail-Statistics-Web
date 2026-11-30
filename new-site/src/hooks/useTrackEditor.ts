@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react'
 import { fetchDarwin } from '@/utils/darwinReadyFetch'
 import { adminIdToken } from '@/utils/adminIdToken'
 import { junctionEdits } from '@/utils/trackSnap'
+import { invalidateTrackOverrides } from '@/utils/trackOverridesOverlay'
 
 export type TrackPoint = [number, number]
 export type TrackSource = 'imported' | 'edited' | 'hidden' | 'added'
@@ -210,6 +211,7 @@ export function useTrackEditor() {
         return
       }
       after?.()
+      invalidateTrackOverrides()
       setMessage(`${done}${body?.mirrored ? ' on dev and live' : ''}. Routes using our rail graph pick it up within a minute.`)
       refresh()
     } catch {

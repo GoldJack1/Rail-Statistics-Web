@@ -77,6 +77,23 @@ export function effectiveLines(baseLines) {
   return out;
 }
 
+/**
+ * The hand-drawn and reshaped lines for the maps to draw, as `[lat, lng]` points. An imported line
+ * the import already has is not repeated here. Hidden lines are left out: a hidden line
+ * only matters to the route graph, since the map tiles cannot be edited.
+ */
+export function publicTrackOverrides() {
+  const { added, edited } = readBody();
+  const out = { added: [], edited: [], revision: trackOverridesStamp() };
+  for (const [id, item] of Object.entries(added)) {
+    if (Array.isArray(item?.points) && item.points.length >= 2) out.added.push({ id, points: item.points, ...(item.name ? { name: item.name } : {}) });
+  }
+  for (const [id, item] of Object.entries(edited)) {
+    if (Array.isArray(item?.points) && item.points.length >= 2) out.edited.push({ id, points: item.points });
+  }
+  return out;
+}
+
 function inBox(points, { west, south, east, north }) {
   return points.some(([lat, lng]) => lat >= south && lat <= north && lng >= west && lng <= east);
 }

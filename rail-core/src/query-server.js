@@ -21,7 +21,7 @@ import { osgbToWgs84 } from "./osgb.js";
 import { ensureDayImported, ridNeedsHsp, ridsNeedHsp, startBoardHspFill } from "./ensure-history-day.js";
 import { consistDocument, consistFromOrigin, endOfDayMilesForUnit, lookupConsist, normalizePtacVehicles, unitIdsFromConsistRow } from "./ptac-apply.js";
 import { ensurePassengerRail, importedRailLines, passengerRailRevision, routePassengerJourney } from "./passenger-rail.js";
-import { listTracks, saveTracks } from "./track-overrides.js";
+import { listTracks, publicTrackOverrides, saveTracks } from "./track-overrides.js";
 import { platformCoords } from "./quai-platforms.js";
 import { readPlatformRules, savePlatformFixes } from "./platform-rules.js";
 import { listMarkers, overrideGrid, overridesForSite, saveMarkers } from "./marker-overrides.js";
@@ -1498,6 +1498,10 @@ const server = createServer(async (req, res) => {
         return;
       }
       json(res, 200, saved, { "cache-control": "no-store" });
+      return;
+    }
+    if (url.pathname === "/api/track-overrides" && req.method === "GET") {
+      json(res, 200, publicTrackOverrides(), { "cache-control": "public, max-age=30" });
       return;
     }
     if (url.pathname === "/api/admin/tracks" && req.method === "GET") {

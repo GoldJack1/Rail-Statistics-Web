@@ -69,3 +69,17 @@ test("a missing or broken file leaves the lines as imported", async () => {
   writeFileSync(process.env.TRACK_OVERRIDES_PATH, "not json");
   assert.deepEqual(mod.effectiveLines(base), base);
 });
+
+test("the maps are given added and edited lines, and not hidden ones", async () => {
+  const { mod } = await fresh();
+  assert.deepEqual(mod.publicTrackOverrides().added, []);
+  const added = mod.saveTracks({ add: [{ points: [[53.9, -1.6], [53.91, -1.59]], name: "Chord" }] });
+  mod.saveTracks({ edit: [{ id: mod.lineId(base[0]), points: [[53.8, -1.5], [53.82, -1.48]] }], hide: [mod.lineId(base[1])] });
+  const out = mod.publicTrackOverrides();
+  assert.equal(out.added.length, 1);
+  assert.equal(out.added[0].id, added.ids[0]);
+  assert.equal(out.added[0].name, "Chord");
+  assert.equal(out.edited.length, 1);
+  assert.deepEqual(out.edited[0].points, [[53.8, -1.5], [53.82, -1.48]]);
+  assert.ok(out.revision > 0);
+});
