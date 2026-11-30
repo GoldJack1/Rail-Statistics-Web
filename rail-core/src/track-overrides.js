@@ -94,6 +94,16 @@ export function publicTrackOverrides() {
   return out;
 }
 
+/** Added and edited lines as `[lat, lng]` points, with a stamp that changes when the file does. */
+export function overrideLines() {
+  const { added, edited } = readBody();
+  const lines = [];
+  for (const item of [...Object.values(added), ...Object.values(edited)]) {
+    if (Array.isArray(item?.points) && item.points.length >= 2) lines.push(item.points);
+  }
+  return { lines, stamp: trackOverridesStamp() };
+}
+
 function inBox(points, { west, south, east, north }) {
   return points.some(([lat, lng]) => lat >= south && lat <= north && lng >= west && lng <= east);
 }

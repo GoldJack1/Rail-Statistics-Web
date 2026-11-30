@@ -16,6 +16,8 @@ import { platformCoordsFor } from "./quai-platforms.js";
 import { gateCrossing } from "./gate-crossing.js";
 import { gatesForRoute } from "./marker-overrides.js";
 import { readPlatformRules } from "./platform-rules.js";
+import { routeLegOnGraph } from "./passenger-rail.js";
+import { overrideLines, trackOverridesStamp } from "./track-overrides.js";
 
 const QUERY_READ_ONLY = /^(1|true|yes)$/i.test(String(process.env.QUERY_READ_ONLY || "").trim());
 const QUERY_ENV = String(process.env.QUERY_ENV || (QUERY_READ_ONLY ? "dev" : "live")).trim().toLowerCase();
@@ -629,7 +631,7 @@ async function fetchRailRoute(points, lay = true) {
  * is a public lookup that can take seconds. A draft skips it (`lay: false`), so
  * the first line is ready at once, and is kept apart from the laid one.
  */
-export async function requestRailRoute(points, { lay = true } = {}) {
+async function externalRailRoute(points, { lay = true } = {}) {
   if (points.length < 2) return null;
   const key = routeKey(points) + (lay ? "" : "|plain");
   const hit = routeCache.get(key);
@@ -651,6 +653,105 @@ export async function requestRailRoute(points, { lay = true } = {}) {
     .finally(() => routeInFlight.delete(key));
   routeInFlight.set(key, request);
   return request;
+}
+
+// ------------------------------------------- hand-edited track
+
+const OVERRIDE_NEAR_M = 250;
+const OVERRIDE_ON_M = 5;
+
+function metresToSegment(point, a, b) {
+  const cos = Math.cos((point[0] * Math.PI) / 180);
+  const px = point[1] * 111_320 * cos;
+  const py = point[0] * 110_540;
+  const ax = a[1] * 111_320 * cos;
+  const ay = a[0] * 110_540;
+  const dx = b[1] * 111_320 * cos - ax;
+  const dy = b[0] * 110_540 - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+  return Math.hypot(px - ax - dx * t, py - ay - dy * t);
+}
+
+/** A hand-edited or hand-drawn line has a point close to the straight line between two stops. */
+export function pairTouchesOverride(a, b, lines) {
+  return lines.some((line) => line.some((point) => metresToSegment(point, a, b) <= OVERRIDE_NEAR_M));
+}
+
+/** The route runs along a hand-edited line: at least two of its points sit on one. */
+export function pathUsesOverride(path, lines) {
+  let on = 0;
+  for (const point of path) {
+    if (lines.some((line) => metresFromPath(line, { lat: point[0], lng: point[1] }) <= OVERRIDE_ON_M)) {
+      on += 1;
+      if (on >= 2) return true;
+    }
+  }
+  return false;
+}
+
+function joinLegs(legs) {
+  const out = [];
+  for (const leg of legs) {
+    if (!out.length) out.push(...leg);
+    else out.push(...leg.slice(1));
+  }
+  return out;
+}
+
+/**
+ * A line through the points that uses the hand-edited track where it matters. The public rail
+ * router cannot know about track we draw or move, so a leg between two stops with edited track
+ * beside it is routed on our own graph, which has the edits in. It is used only when that route
+ * actually runs along the edited track. Every other leg is asked of the rail router as before.
+ * Null when no leg needs it, so the ordinary route stands.
+ */
+export async function routeWithTrackOverrides(points, options = {}, external = externalRailRoute, onGraph = routeLegOnGraph) {
+  const { lines } = overrideLines();
+  if (!lines.length || points.length < 2) return null;
+  const touching = [];
+  for (let i = 1; i < points.length; i++) touching.push(pairTouchesOverride(points[i - 1], points[i], lines));
+  if (!touching.some(Boolean)) return null;
+  const legs = [];
+  let i = 0;
+  let usedGraph = false;
+  while (i < touching.length) {
+    if (!touching[i]) {
+      let end = i;
+      while (end + 1 < touching.length && !touching[end + 1]) end += 1;
+      const run = points.slice(i, end + 2);
+      const path = await external(run, options);
+      if (!path) return null;
+      legs.push(path);
+      i = end + 1;
+      continue;
+    }
+    const own = await onGraph(points[i], points[i + 1]).catch(() => null);
+    if (own && pathUsesOverride(own, lines)) {
+      legs.push(own);
+      usedGraph = true;
+    } else {
+      const path = await external([points[i], points[i + 1]], options);
+      if (!path) return null;
+      legs.push(path);
+    }
+    i += 1;
+  }
+  return usedGraph ? joinLegs(legs) : null;
+}
+
+/**
+ * One rail route through every point, on the left-hand line, using hand-edited track where a leg
+ * runs beside it. A miss is null. See externalRailRoute for the public router.
+ */
+export async function requestRailRoute(points, options = {}) {
+  if (points.length < 2) return null;
+  const patched = await routeWithTrackOverrides(points, options).catch((error) => {
+    console.warn("track override route", error instanceof Error ? error.message : error);
+    return null;
+  });
+  if (patched) return patched;
+  return externalRailRoute(points, options);
 }
 
 function bearing(a, b) {
@@ -983,7 +1084,7 @@ export async function serviceRoute(body, options = {}) {
   if (!stops) return null;
   if (options.route || options.platforms || options.rules) return drawService(body, stops, options, null);
   // The same service is opened by many people and reopened often. Its answer is kept.
-  const keyFor = (draft) => JSON.stringify([RAIL_ROUTE_REV, draft, String(body?.toc || ""), stops, gatesForRoute().revision]);
+  const keyFor = (draft) => JSON.stringify([RAIL_ROUTE_REV, draft, String(body?.toc || ""), stops, gatesForRoute().revision, trackOverridesStamp()]);
   const cacheKey = keyFor(body?.draft === true);
   const hit = answers.get(cacheKey);
   if (hit && Date.now() - hit.at < ROUTE_CACHE_MS) return hit.answer;

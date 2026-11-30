@@ -93,6 +93,25 @@ export function ensurePassengerRail() {
   return loading;
 }
 
+/** The graph with the latest hand edits in: waits for a rebuild that a save started. */
+async function currentPassengerRail() {
+  await ensurePassengerRail();
+  if (rebuilding) await rebuilding;
+  return graph;
+}
+
+/**
+ * One leg on our own rail graph, imported lines with the hand edits in, as `[lat, lng]` points.
+ * Null when there is no graph, no route, or a route that sets off the wrong way.
+ */
+export async function routeLegOnGraph(from, to) {
+  const ready = await currentPassengerRail();
+  if (!ready) return null;
+  const leg = routeOnGraph(ready, { lat: from[0], lng: from[1] }, { lat: to[0], lng: to[1] });
+  if (!leg || leg.length < 2 || graphLegGoesBackwards(leg, from, to)) return null;
+  return leg;
+}
+
 function metresBetween(a, b) {
   const lat = ((a[0] + b[0]) / 2) * (Math.PI / 180);
   const dy = (b[0] - a[0]) * 111_320;
