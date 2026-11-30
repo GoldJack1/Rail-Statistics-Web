@@ -36,6 +36,7 @@ import { useIsStationEditor } from '@/hooks/useIsStationEditor'
 import { useStationPlatformEditor, type PlatformEditorStation } from '@/hooks/useStationPlatformEditor'
 import StationPlatformEditorPanel from '@/components/maps/StationPlatformEditorPanel'
 import LiveMarkersPanel, { type AdminMapView } from '@/components/maps/LiveMarkersPanel'
+import { gateMidpoint, projectOnGate } from '@/utils/gateGeometry'
 import { useResizableSidebar } from '@/hooks/useResizableSidebar'
 import { useLiveMarkers, type LiveMarkerKind } from '@/hooks/useLiveMarkers'
 import { useStationAdminSidebarSections } from '@/hooks/useStationAdminSidebarSections'
@@ -126,7 +127,9 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
       setGateFirst([lat, lng])
       return
     }
-    liveMarkers.edit(selectedMarkerId, { gate: [gateFirst, [lat, lng]] })
+    // The line is drawn past the tracks on purpose, so the marker sits in the middle of it.
+    const gate: [[number, number], [number, number]] = [gateFirst, [lat, lng]]
+    liveMarkers.edit(selectedMarkerId, { gate, ...gateMidpoint(gate) })
     setGateDrawing(false)
     setGateFirst(null)
   }, [gateFirst, selectedMarkerId, liveMarkers])
@@ -749,7 +752,11 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 liveMarkers={shownMarkers}
                 selectedMarkerId={liveMarkers.selectedId}
                 onMarkerSelect={liveMarkers.setSelectedId}
-                onMarkerMove={(id, at) => liveMarkers.edit(id, at)}
+                onMarkerMove={(id, at) => {
+                  // A marker with a line across the tracks stays on that line.
+                  const gate = liveMarkers.markers.find((marker) => marker.id === id)?.gate
+                  liveMarkers.edit(id, gate ? projectOnGate(at, gate) : at)
+                }}
                 onViewportChange={liveMarkers.load}
                 addMarkerMode={addMarkerMode}
                 gateDrawActive={gateDrawing}
