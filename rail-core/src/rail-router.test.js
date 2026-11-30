@@ -112,3 +112,20 @@ test("a leg that starts heading east does not turn back west", () => {
   const going = routeOnNetwork(net, [lat, west], start);
   assert.ok(Math.abs(endHeading(going)) < 0.1, "a path heading east ends heading east");
 });
+
+test("a train stays on its own track round a curve instead of cutting the inside by crossing over and back", () => {
+  const innerLat = lat;
+  const outerLat = lat + apart;
+  const bump = 0.0008; // the outer track bows out about 90 m, so the inside is the shorter way round
+  // Going east, a train on the outer track can cross to the inner one at the start of the bow and back at the end.
+  const inner = [[west, innerLat], [-1.497, innerLat], [-1.4928, innerLat], [east, innerLat]];
+  const outer = [[west, outerLat], [-1.4972, outerLat], [mid, outerLat + bump], [-1.4926, outerLat], [east, outerLat]];
+  const crossA = [[-1.4972, outerLat], [-1.497, innerLat]];
+  const crossB = [[-1.4928, innerLat], [-1.4926, outerLat]];
+  const net = buildNetwork([inner, outer, crossA, crossB]);
+  const path = routeOnNetwork(net, [outerLat, west], [outerLat, east]);
+  assert.ok(path, "a route exists");
+  assert.ok(path.some(([la, lo]) => Math.abs(la - (outerLat + bump)) < 1e-6 && Math.abs(lo - mid) < 1e-6), "it follows the outer track round the bow");
+  // Starting on the inner track and ending on the outer one has to cross over, so that is still possible.
+  assert.ok(routeOnNetwork(net, [innerLat, west], [outerLat, east]));
+});

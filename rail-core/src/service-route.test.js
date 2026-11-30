@@ -137,13 +137,14 @@ test("a booked call keeps its platform when the route reverses there", async () 
   assert.equal(calls.length, 1);
 });
 
-test("a guessed pass on another line's platform is left out, and one beside the line is kept", async () => {
+test("a guessed pass is kept only when the line runs on it, so it cannot pull the route onto the track beside", async () => {
   const end = (lat, lng) => ({ lat, lng, loose: { lat, lng }, call: true, index: 0 });
   const pass = (lat, lng, index) => ({ lat, lng, loose: { lat, lng }, call: false, guess: true, index });
   // The line runs due north along -1.5. One degree of longitude is about 66 km here.
-  const beside = pass(53.5, -1.5 - 4 / 66_000, 1);
-  const otherLine = pass(53.6, -1.5 - 12 / 66_000, 2);
-  const vias = [end(53.4, -1.5), beside, otherLine, { ...end(53.7, -1.5), index: 3 }];
+  const onTheLine = pass(53.5, -1.5 - 1.5 / 66_000, 1);
+  // The track beside is about 4.5 m away. A route made to touch it would cross over and back.
+  const trackBeside = pass(53.6, -1.5 - 4.5 / 66_000, 2);
+  const vias = [end(53.4, -1.5), onTheLine, trackBeside, { ...end(53.7, -1.5), index: 3 }];
   const asked = [];
   const { vias: kept, offLine } = await passesOnTheLine(vias, async (points) => {
     asked.push(points);

@@ -15,6 +15,14 @@ const M_PER_DEG = 111_320;
 const SNAP_M = 2;
 /** A loose end whose own heading meets another line within this far is joined to it too. */
 const REACH_M = 6;
+/**
+ * The cost of taking a turnout, in metres. At a point where the track divides, the straightest way on is free and any
+ * other way costs this much. A train stays on its running line unless the route needs it to change, so it does not cut
+ * the inside of a curve by crossing over before it and back after it.
+ */
+const DIVERGE_PENALTY_M = 300;
+/** A way on this much more bent than the straightest is a turnout. */
+const DIVERGE_ANGLE = (3 * Math.PI) / 180;
 /** The sharpest turn a train can make at a point. */
 const MAX_TURN = (100 * Math.PI) / 180;
 /** Cells for finding the nearest track, about 45 m. */
@@ -203,23 +211,39 @@ export function buildNetwork(rawLines) {
   };
   const from = [];
   const to = [];
-  const seen = new Set();
+  const seen = new Map();
+  // For each piece of track, the piece that carries on along the same line, as pairs of directed edges.
+  const carryOn = [];
   for (const line of lines) {
     let prev = nodeAt(line[0]);
+    let before = -1;
     for (let i = 1; i < line.length; i++) {
       const id = nodeAt(line[i]);
-      if (id !== prev) {
-        const key = prev < id ? prev * 4_194_304 + id : id * 4_194_304 + prev;
-        if (!seen.has(key)) {
-          seen.add(key);
-          from.push(prev);
-          to.push(id);
-        }
+      if (id === prev) continue;
+      const key = prev < id ? prev * 4_194_304 + id : id * 4_194_304 + prev;
+      let e = seen.get(key);
+      if (e === undefined) {
+        e = from.length;
+        seen.set(key, e);
+        from.push(prev);
+        to.push(id);
       }
+      // The directed edge this line travels along here.
+      const now = from[e] === prev ? 2 * e : 2 * e + 1;
+      if (before !== -1) carryOn.push(before, now);
+      before = now;
       prev = id;
     }
   }
   const edges = from.length;
+  const next = new Int32Array(edges * 2).fill(-1);
+  for (let k = 0; k < carryOn.length; k += 2) {
+    const a = carryOn[k];
+    const b = carryOn[k + 1];
+    if (next[a] === -1) next[a] = b;
+    // Travelling the line the other way, the piece after b is a.
+    if (next[b ^ 1] === -1) next[b ^ 1] = a ^ 1;
+  }
   const length = new Float32Array(edges);
   // Directed edge 2e runs from -> to, 2e + 1 runs to -> from.
   const heading = new Float32Array(edges * 2);
@@ -262,6 +286,7 @@ export function buildNetwork(rawLines) {
     to: Int32Array.from(to),
     length,
     heading,
+    next,
     outStart,
     outEdge,
     grid,
@@ -453,17 +478,31 @@ export function routeOnNetwork(net, from, to, options = {}) {
         direct = null;
       }
     }
+    // Carrying on along the line the train is on is free. Where that line ends, the straightest way on is.
+    // Anything else is a turnout, which costs DIVERGE_PENALTY_M.
+    const carries = net.next[state];
+    let straightest = Infinity;
+    if (carries === -1) {
+      for (let k = net.outStart[node]; k < net.outStart[node + 1]; k++) {
+        const out = net.outEdge[k];
+        if (out === (state ^ 1)) continue;
+        const bend = angleBetween(arriving, net.heading[out]);
+        if (bend <= MAX_TURN && bend < straightest) straightest = bend;
+      }
+    }
     for (let k = net.outStart[node]; k < net.outStart[node + 1]; k++) {
       const out = net.outEdge[k];
       if (out === (state ^ 1)) continue;
-      if (angleBetween(arriving, net.heading[out]) > MAX_TURN) continue;
-      const cost = g + net.length[out >> 1];
+      const bend = angleBetween(arriving, net.heading[out]);
+      if (bend > MAX_TURN) continue;
+      const free = carries === -1 ? bend - straightest <= DIVERGE_ANGLE : out === carries;
+      const cost = g + net.length[out >> 1] + (free ? 0 : DIVERGE_PENALTY_M);
       if (net.mark[out] === run && net.cost[out] <= cost) continue;
       net.mark[out] = run;
       net.cost[out] = cost;
       net.prev[out] = state;
-      const next = out & 1 ? net.from[out >> 1] : net.to[out >> 1];
-      heap.push(cost + guess(next), out);
+      const ahead = out & 1 ? net.from[out >> 1] : net.to[out >> 1];
+      heap.push(cost + guess(ahead), out);
     }
   }
   if (!Number.isFinite(best)) return null;
