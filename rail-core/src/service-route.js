@@ -743,6 +743,11 @@ export async function routeWithTrackOverrides(points, options = {}, external = e
 
 const OWN_LEG_SLACK = 1.8;
 
+/** The most a leg may run on our rails. A long leg may go round by the junction the timetable names, so it gets more room. */
+function legAllowance(direct) {
+  return direct < 1000 ? direct * OWN_LEG_SLACK + 300 : direct * 2.4 + 1000;
+}
+
 /**
  * The line through every point on our own rail geometry, changing track only at junctions. Every leg
  * must be found and sensible, or the whole answer is null and the public router is asked instead.
@@ -757,7 +762,7 @@ export async function ownRailRoute(points, onGraph = routeLegOnGraph) {
     if (leg) for (let k = 1; k < leg.length; k++) along += metresBetween(leg[k - 1], leg[k]);
     const direct = metresBetween(points[from], points[i]);
     // A route far longer than the way between its ends has gone round, not along.
-    const sensible = leg && leg.length >= 2 && along <= direct * OWN_LEG_SLACK + 300;
+    const sensible = leg && leg.length >= 2 && along <= legAllowance(direct);
     if (sensible) {
       legs.push(leg);
       from = i;
