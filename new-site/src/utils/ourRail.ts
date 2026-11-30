@@ -1,6 +1,6 @@
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl'
 import { fetchDarwin } from './darwinReadyFetch'
-import { filletSharpBend } from './filletBend'
+import { curveLine, type XY } from './curveLine'
 
 /**
  * Our own rail geometry, drawn on every map in place of OpenRailwayMap. The query server sends the
@@ -40,60 +40,24 @@ async function loadTram(): Promise<GeoJSON.FeatureCollection> {
   return tram
 }
 
-/** Units of a tenth of a metre, so the curve keeps its fine shape. */
-const DM_PER_DEG = 1_113_200
-/** The longest a corner is cut back on each side, 30 m, and the smallest bend that is rounded, one degree. */
-const CORNER_CUT_DM = 300
-const MIN_BEND = (1 * Math.PI) / 180
-
-const pointKey = (lng: number, lat: number) => `${lng},${lat}`
-
-/** Points that more than one line passes through. A junction or a crossover meets there, so it must not move. */
-export function sharedPoints(lines: Array<[string, number[]]>): Set<string> {
-  const seen = new Map<string, number>()
-  for (const [, flat] of lines) {
-    const own = new Set<string>()
-    for (let i = 0; i + 1 < flat.length; i += 2) own.add(pointKey(flat[i], flat[i + 1]))
-    for (const key of own) seen.set(key, (seen.get(key) ?? 0) + 1)
-  }
-  const shared = new Set<string>()
-  for (const [key, count] of seen) if (count > 1) shared.add(key)
-  return shared
-}
+const M_PER_DEG = 111_320
 
 /**
- * Rounds the corners in a line the way a real track curves. Both ends stay where they are, and so does
- * every point another line also passes through, so junctions and crossovers still meet.
+ * A smooth line through every point of a track, the way a real track curves. The curve passes through
+ * each mapped point, so both ends and every junction and crossover point stay exactly where they are.
  */
-export function smoothTrack(flat: number[], shared: Set<string> = new Set()): Array<[number, number]> {
+export function smoothTrack(flat: number[]): Array<[number, number]> {
   const cos = Math.cos((flat[1] * Math.PI) / 180)
-  const count = flat.length / 2
-  const out: Array<[number, number]> = []
-  let start = 0
-  const flush = (end: number) => {
-    const local: Array<[number, number]> = []
-    for (let k = start; k <= end; k++) local.push([flat[k * 2] * cos * DM_PER_DEG, flat[k * 2 + 1] * DM_PER_DEG])
-    const curved = local.length > 2 ? filletSharpBend(local, CORNER_CUT_DM, MIN_BEND) : local
-    curved.forEach(([x, y], index) => {
-      if (out.length && index === 0) return
-      if (index === 0) out.push([flat[start * 2], flat[start * 2 + 1]])
-      else if (index === curved.length - 1) out.push([flat[end * 2], flat[end * 2 + 1]])
-      else out.push([Math.round((x / cos / DM_PER_DEG) * 1e6) / 1e6, Math.round((y / DM_PER_DEG) * 1e6) / 1e6])
-    })
-    start = end
-  }
-  for (let i = 1; i < count; i++) {
-    if (i === count - 1 || shared.has(pointKey(flat[i * 2], flat[i * 2 + 1]))) flush(i)
-  }
-  return out
+  const local: XY[] = []
+  for (let i = 0; i + 1 < flat.length; i += 2) local.push([flat[i] * cos * M_PER_DEG, flat[i + 1] * M_PER_DEG])
+  return curveLine(local).map(([x, y]) => [Math.round((x / cos / M_PER_DEG) * 1e6) / 1e6, Math.round((y / M_PER_DEG) * 1e6) / 1e6])
 }
 
 function toCollection(network: Network): GeoJSON.FeatureCollection {
-  const shared = sharedPoints(network.lines)
   return {
     type: 'FeatureCollection',
     features: network.lines.map(([id, flat]) => {
-      const coordinates = smoothTrack(flat, shared)
+      const coordinates = smoothTrack(flat)
       return { type: 'Feature' as const, properties: { id }, geometry: { type: 'LineString' as const, coordinates } }
     }),
   }

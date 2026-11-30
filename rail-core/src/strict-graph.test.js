@@ -72,3 +72,12 @@ test("an own route leaves out a middle point the rails cannot reach", async () =
   assert.deepEqual(path, [a, b]);
   assert.equal(await ownRailRoute([a, b], async () => [a, [53.85, -1.5], b]), null);
 });
+
+test("a route line is smoothed through its own points and keeps both ends", async () => {
+  const { filletRailRoute } = await import("./service-route.js");
+  const path = [[53.8, -1.5], [53.8, -1.499], [53.8003, -1.4985], [53.8012, -1.497], [53.8, -1.496]];
+  const out = filletRailRoute(path);
+  assert.deepEqual(out[0], path[0]);
+  assert.ok(out.length > path.length, "points are added between the mapped ones");
+  for (const p of path) assert.ok(out.some((q) => Math.abs(q[0] - p[0]) < 1e-9 && Math.abs(q[1] - p[1]) < 1e-9), "every mapped point is kept");
+});
