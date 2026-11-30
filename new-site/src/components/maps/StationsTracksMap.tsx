@@ -228,7 +228,7 @@ export default function StationsTracksMap({
   const selectedPointsRef = useRef<TrackPoint[] | null>(null)
   const trackDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const trackLinesRef = useRef<TrackLine[]>(NO_TRACKS)
-  const altDownRef = useRef(false)
+  const shiftDownRef = useRef(false)
   const snapHintRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const liveDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const gateDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
@@ -405,7 +405,7 @@ export default function StationsTracksMap({
       if (handlers.current.viewMode === 'track') {
         const current = handlers.current
         if (current.trackDrawActive) {
-          const free = Boolean((event.originalEvent as MouseEvent | undefined)?.altKey)
+          const free = Boolean((event.originalEvent as MouseEvent | undefined)?.shiftKey)
           const snapped = free
             ? null
             : snapToTracks({ lat: event.lngLat.lat, lng: event.lngLat.lng }, trackLinesRef.current, instance.getZoom())
@@ -466,7 +466,7 @@ export default function StationsTracksMap({
       if (handlers.current.viewMode === 'track') {
         const hintSource = instance.getSource('track-snap') as GeoJSONSource | undefined
         if (hintSource) {
-          const free = Boolean((event.originalEvent as MouseEvent | undefined)?.altKey)
+          const free = Boolean((event.originalEvent as MouseEvent | undefined)?.shiftKey)
           const snapped =
             handlers.current.trackDrawActive && !free
               ? snapToTracks({ lat: event.lngLat.lat, lng: event.lngLat.lng }, trackLinesRef.current, instance.getZoom())
@@ -616,10 +616,10 @@ export default function StationsTracksMap({
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
-      if (event.key === 'Alt') altDownRef.current = true
+      if (event.key === 'Shift') shiftDownRef.current = true
     }
     const up = (event: KeyboardEvent) => {
-      if (event.key === 'Alt') altDownRef.current = false
+      if (event.key === 'Shift') shiftDownRef.current = false
     }
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
@@ -696,8 +696,8 @@ export default function StationsTracksMap({
       const handle = new maplibregl.Marker({ element, draggable: true }).setLngLat([point[1], point[0]]).addTo(instance)
       const report = () => {
         const dropped = handle.getLngLat()
-        // A point dragged near other track lands on it, so a new end joins an old line. Hold Alt to move freely.
-        const snapped = altDownRef.current
+        // A point dragged near other track lands on it, so a new end joins an old line. Hold Shift to move freely.
+        const snapped = shiftDownRef.current
           ? null
           : snapToTracks({ lat: dropped.lat, lng: dropped.lng }, trackLinesRef.current, instance.getZoom(), selectedTrackId)
         const at = snapped ?? { lat: dropped.lat, lng: dropped.lng }
@@ -768,6 +768,9 @@ export default function StationsTracksMap({
     viewModeRef.current = viewMode
     const instance = mapRef.current
     if (!instance) return
+    // Shift places a track point without snapping, so it must not also start a zoom box.
+    if (viewMode === 'track') instance.boxZoom.disable()
+    else instance.boxZoom.enable()
     const showStations = viewMode === 'stations'
     const apply = () => {
       for (const id of ['stations-hit', 'stations-dots']) {
