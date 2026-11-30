@@ -67,7 +67,8 @@ export function attachOurRail(map: MapLibreMap, ink: string, revision: number, v
   } else {
     map.setPaintProperty(LAYER, 'line-color', ink)
   }
-  void refreshOurRail(map, revision)
+  // The revision comes from the overrides answer. Without it the caller fetches once that has arrived.
+  if (revision || loaded) void refreshOurRail(map, revision || loaded?.revision || 0)
 }
 
 export async function refreshOurRail(map: MapLibreMap, revision: number): Promise<void> {
