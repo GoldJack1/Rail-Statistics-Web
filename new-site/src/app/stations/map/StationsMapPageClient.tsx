@@ -593,18 +593,10 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                   isPendingNew={selectedStationIsPending}
                   detailsLoading={stationDetailsLoading}
                   isEditMode={isAdminMode && isEditMode}
+                  onEditPlatforms={isAdminMode && isStationEditor ? () => setPlatformEditorOpen(true) : undefined}
                 />
               </StationsOsmMap>
             )}
-            {isAdminMode && isStationEditor && selectedStation && !platformEditorOpen ? (
-              <button
-                type="button"
-                className="station-platform-editor__open"
-                onClick={() => setPlatformEditorOpen(true)}
-              >
-                Edit platforms
-              </button>
-            ) : null}
             {platformEditorOpen && selectedStation ? (
               <StationPlatformEditor
                 key={getStationMapKey(selectedStation)}

@@ -52,3 +52,8 @@
   max-width: 100%;
   overflow: visible;
 }
+
+.stations-map-selected-panel__tools {
+    display: flex;
+    gap: var(--space-sm);
+}

@@ -5,7 +5,8 @@ import { usePathname, useRouter } from 'next/navigation'
 import StationCard from '../cards/StationCard/StationCard'
 import LightRailStopCard from '../cards/LightRailStopCard/LightRailStopCard'
 import { isLightRailStop } from '../../utils/stationCardForNetwork'
-import { BUTWideButton } from '../buttons'
+import { TrainSimple } from '@phosphor-icons/react'
+import { BUTSquareButton, BUTWideButton } from '../buttons'
 import { isNetworkCollection } from '../../constants/stationCollections'
 import { buildStationPath, getStationNetworkCollectionId } from '../../utils/stationAreaSlug'
 import { formatMapPanelLocationDisplay } from '../../utils/formatStationLocation'
@@ -22,10 +23,12 @@ interface StationsMapSelectedPanelProps {
   detailsLoading?: boolean
   /** When true (admin edit mode), open the station edit page instead of view. */
   isEditMode?: boolean
+  /** Admin: open the platform editor for this station. */
+  onEditPlatforms?: () => void
 }
 
 const StationsMapSelectedPanel = forwardRef<HTMLElement, StationsMapSelectedPanelProps>(
-  ({ station, isPendingNew = false, detailsLoading = false, isEditMode = false }, ref) => {
+  ({ station, isPendingNew = false, detailsLoading = false, isEditMode = false, onEditPlatforms }, ref) => {
     const router = useRouter()
     const pathname = usePathname()
     const { networkView } = useStationCollection()
@@ -93,6 +96,17 @@ const StationsMapSelectedPanel = forwardRef<HTMLElement, StationsMapSelectedPane
                 onInfoClick={openStation}
               />
             )}
+            {onEditPlatforms && !isPendingNew ? (
+              <div className="stations-map-selected-panel__tools">
+                <BUTSquareButton
+                  type="button"
+                  ariaLabel="Edit platforms"
+                  title="Edit platforms"
+                  icon={<TrainSimple size={18} weight="bold" aria-hidden />}
+                  onClick={onEditPlatforms}
+                />
+              </div>
+            ) : null}
             {isPendingNew && (
               <>
                 <p className="stations-map-selected-panel__pending">Unsaved — pending publish</p>

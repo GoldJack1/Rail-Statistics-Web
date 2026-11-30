@@ -6,7 +6,8 @@ import { CornersIn, CornersOut, Minus, Plus, Stack } from '@phosphor-icons/react
 import * as maplibregl from 'maplibre-gl'
 import type { Map as MapLibreMap } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { BUTCircleButton } from '../buttons'
+import { BUTCircleButton, BUTWideButton } from '../buttons'
+import { TXTINPWideButton } from '../textInputs'
 import { SidePane } from '../darwin/SidePane/SidePane'
 import { ensurePmtiles } from '../darwin/ServiceJourneyMap/ServiceTracksMap'
 import { ensureOrmSmoothProtocol } from '../../utils/ormSmoothTiles'
@@ -329,33 +330,35 @@ export default function StationPlatformEditor({
         <ul className="station-platform-editor__list">
           {platforms.map((item) => (
             <li key={item.ref}>
-              <button
+              <BUTWideButton
                 type="button"
+                width="hug"
                 onClick={() => mapRef.current?.flyTo({ center: [item.lng, item.lat], zoom: Math.max(mapRef.current.getZoom(), 18) })}
               >
-                P{item.ref}{item.changed ? ' •' : ''}
-              </button>
+                {`P${item.ref}${item.changed ? ' •' : ''}`}
+              </BUTWideButton>
               <code>{item.lat.toFixed(6)}, {item.lng.toFixed(6)}</code>
             </li>
           ))}
         </ul>
         <span className="station-platform-editor__add">
-          <input
+          <TXTINPWideButton
             value={newRef}
-            onChange={(event) => setNewRef(event.target.value)}
-            onKeyDown={(event) => { if (event.key === 'Enter') addPlatform() }}
+            onChange={setNewRef}
+            onSubmit={addPlatform}
             placeholder="New platform"
-            aria-label="New platform number"
+            ariaLabel="New platform number"
             maxLength={6}
+            uppercase
           />
-          <button type="button" onClick={addPlatform} disabled={!newRef.trim()}>Add</button>
+          <BUTWideButton type="button" width="hug" onClick={addPlatform} disabled={!newRef.trim()}>Add</BUTWideButton>
         </span>
         {message ? <span role="status" className="station-platform-editor__message">{message}</span> : null}
         <span className="station-platform-editor__actions">
-          <button type="button" onClick={save} disabled={saving || changed === 0}>
+          <BUTWideButton type="button" width="fill" onClick={save} disabled={saving || changed === 0}>
             {saving ? 'Saving…' : `Save${changed ? ` (${changed})` : ''}`}
-          </button>
-          <button type="button" onClick={onClose}>Close</button>
+          </BUTWideButton>
+          <BUTWideButton type="button" width="fill" onClick={onClose}>Close</BUTWideButton>
         </span>
       </div>
     </div>

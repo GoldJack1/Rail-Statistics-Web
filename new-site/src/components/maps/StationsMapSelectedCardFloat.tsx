@@ -11,6 +11,7 @@ interface StationsMapSelectedCardFloatProps {
   isPendingNew?: boolean
   detailsLoading?: boolean
   isEditMode?: boolean
+  onEditPlatforms?: () => void
 }
 
 /**
@@ -22,6 +23,7 @@ export default function StationsMapSelectedCardFloat({
   isPendingNew = false,
   detailsLoading = false,
   isEditMode = false,
+  onEditPlatforms,
 }: StationsMapSelectedCardFloatProps) {
   const openRef = useRef(false)
   const [open, setOpen] = useState(false)
@@ -105,6 +107,7 @@ export default function StationsMapSelectedCardFloat({
         isPendingNew={panel.isPendingNew}
         detailsLoading={panel.detailsLoading}
         isEditMode={isEditMode}
+        onEditPlatforms={onEditPlatforms}
       />
     </div>
   )
