@@ -62,7 +62,7 @@ export default function TrackEditorPanel({
       {drawing ? (
         <div className="lm-card">
           <span className="lm-muted">
-            Click along the new track ({draftCount} point{draftCount === 1 ? '' : 's'}). Enter or Done finishes, Esc cancels.
+            Click along the new track ({draftCount} point{draftCount === 1 ? '' : 's'}). Points snap to nearby track, so a junction joins the old line. Hold Alt to place freely. Enter or Done finishes, Esc cancels.
           </span>
           <div className="lm-actions">
             <button type="button" className="lm-btn lm-btn--primary" onClick={onFinishDraw} disabled={draftCount < 2}>Done</button>
@@ -89,7 +89,7 @@ export default function TrackEditorPanel({
             />
           ) : null}
           <span className="lm-muted">
-            Drag a point to move it. Click a small dot to add a point. Right-click a point to remove it.
+            Drag a point to move it, and it snaps to nearby track (hold Alt to move freely). Click a small dot to add a point. Right-click a point to remove it.
           </span>
           <div className="lm-actions">
             <button type="button" className="lm-btn lm-btn--primary" onClick={onSave} disabled={saving || !selected.changed}>

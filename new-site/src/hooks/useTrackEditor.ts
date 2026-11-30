@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { fetchDarwin } from '@/utils/darwinReadyFetch'
 import { adminIdToken } from '@/utils/adminIdToken'
+import { junctionEdits } from '@/utils/trackSnap'
 
 export type TrackPoint = [number, number]
 export type TrackSource = 'imported' | 'edited' | 'hidden' | 'added'
@@ -181,10 +182,16 @@ export function useTrackEditor() {
       delete unsaved.current[line.id]
       setSelectedId(null)
     }
+    // A new or moved end that meets the middle of another line is a junction: that line gets a point there.
+    const others = Object.values(lines)
+      .filter((other) => other.id !== line.id && other.source !== 'hidden' && !other.hidden && !other.isNew)
+      .map((other) => ({ id: other.id, points: other.points }))
+    const joins = Object.entries(junctionEdits(line.points, others, line.id)).map(([id, points]) => ({ id, points }))
+    const note = joins.length ? ` (${joins.length} junction${joins.length === 1 ? '' : 's'} joined)` : ''
     if (line.isNew) {
-      await run({ add: [{ points: line.points, name: line.name }] }, 'Track added', clear)
+      await run({ add: [{ points: line.points, name: line.name }], ...(joins.length ? { edit: joins } : {}) }, `Track added${note}`, clear)
     } else {
-      await run({ edit: [{ id: line.id, points: line.points }] }, 'Track saved', clear)
+      await run({ edit: [{ id: line.id, points: line.points }, ...joins] }, `Track saved${note}`, clear)
     }
   }, [lines, selectedId, run])
 

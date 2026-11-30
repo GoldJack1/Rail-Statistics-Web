@@ -26,6 +26,7 @@ import { isValidStationCoordinate } from '../../utils/stationCoordinates'
 import { LIGHTRAIL_COLLECTION_ID } from '../../utils/lightRailStationFields'
 import { isStationVisibleInTimelineStep, type SuperTramTimelineCutoff } from '../../utils/superTramTimeline'
 import { STATIONS_MAP_EMPTY_CENTER, STATIONS_MAP_FIT_MAX_ZOOM, STATIONS_MAP_SINGLE_STATION_ZOOM } from '../../utils/mapsFitBounds'
+import { snapToTracks } from '../../utils/trackSnap'
 import { ensureOrmSmoothProtocol } from '../../utils/ormSmoothTiles'
 import {
   canonicalTracksBasemap,
@@ -226,6 +227,9 @@ export default function StationsTracksMap({
   const trackHandlesLive = useRef<maplibregl.Marker[]>([])
   const selectedPointsRef = useRef<TrackPoint[] | null>(null)
   const trackDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
+  const trackLinesRef = useRef<TrackLine[]>(NO_TRACKS)
+  const altDownRef = useRef(false)
+  const snapHintRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const liveDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const gateDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const viewModeRef = useRef(viewMode)
@@ -355,6 +359,7 @@ export default function StationsTracksMap({
     const addTrackLayers = () => {
       if (instance.getSource('track-lines')) return
       instance.addSource('track-lines', { type: 'geojson', data: trackDataRef.current })
+      instance.addSource('track-snap', { type: 'geojson', data: snapHintRef.current })
       const layout = { visibility: viewModeRef.current === 'track' ? 'visible' : 'none' } as const
       instance.addLayer({ id: 'track-hit', type: 'line', source: 'track-lines', layout, paint: { 'line-width': 16, 'line-opacity': 0 } })
       instance.addLayer({
@@ -368,6 +373,13 @@ export default function StationsTracksMap({
           'line-opacity': ['case', ['get', 'selected'], 1, 0.85],
           'line-dasharray': ['case', ['==', ['get', 'source'], 'hidden'], ['literal', [2, 2]], ['literal', [1, 0]]],
         },
+      })
+      instance.addLayer({
+        id: 'track-snap',
+        type: 'circle',
+        source: 'track-snap',
+        layout,
+        paint: { 'circle-radius': 9, 'circle-color': 'rgba(255,255,255,0.15)', 'circle-stroke-width': 2, 'circle-stroke-color': '#ffd43b' },
       })
     }
     const addGateLayers = () => {
@@ -393,7 +405,11 @@ export default function StationsTracksMap({
       if (handlers.current.viewMode === 'track') {
         const current = handlers.current
         if (current.trackDrawActive) {
-          current.onTrackDrawPoint?.(event.lngLat.lat, event.lngLat.lng)
+          const free = Boolean((event.originalEvent as MouseEvent | undefined)?.altKey)
+          const snapped = free
+            ? null
+            : snapToTracks({ lat: event.lngLat.lat, lng: event.lngLat.lng }, trackLinesRef.current, instance.getZoom())
+          current.onTrackDrawPoint?.(snapped?.lat ?? event.lngLat.lat, snapped?.lng ?? event.lngLat.lng)
           return
         }
         const hit = instance.getLayer('track-hit')
@@ -448,6 +464,19 @@ export default function StationsTracksMap({
     })
     instance.on('mousemove', (event) => {
       if (handlers.current.viewMode === 'track') {
+        const hintSource = instance.getSource('track-snap') as GeoJSONSource | undefined
+        if (hintSource) {
+          const free = Boolean((event.originalEvent as MouseEvent | undefined)?.altKey)
+          const snapped =
+            handlers.current.trackDrawActive && !free
+              ? snapToTracks({ lat: event.lngLat.lat, lng: event.lngLat.lng }, trackLinesRef.current, instance.getZoom())
+              : null
+          snapHintRef.current = {
+            type: 'FeatureCollection',
+            features: snapped ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [snapped.lng, snapped.lat] } }] : [],
+          }
+          hintSource.setData(snapHintRef.current)
+        }
         if (!instance.getLayer('track-hit')) return
         const onLine = instance.queryRenderedFeatures(event.point, { layers: ['track-hit'] }).length > 0
         instance.getCanvas().style.cursor = handlers.current.trackDrawActive ? 'crosshair' : onLine ? 'pointer' : ''
@@ -576,6 +605,31 @@ export default function StationsTracksMap({
     [liveMarkers, selectedMarkerId],
   )
   useEffect(() => {
+    trackLinesRef.current = trackLines
+  }, [trackLines])
+
+  useEffect(() => {
+    if (trackDrawActive) return
+    snapHintRef.current = EMPTY
+    ;(mapRef.current?.getSource('track-snap') as GeoJSONSource | undefined)?.setData(EMPTY)
+  }, [map, trackDrawActive])
+
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.key === 'Alt') altDownRef.current = true
+    }
+    const up = (event: KeyboardEvent) => {
+      if (event.key === 'Alt') altDownRef.current = false
+    }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+    }
+  }, [])
+
+  useEffect(() => {
     const features: GeoJSON.Feature[] = []
     for (const line of trackLines) {
       features.push({
@@ -641,7 +695,13 @@ export default function StationsTracksMap({
       element.className = 'track-vertex'
       const handle = new maplibregl.Marker({ element, draggable: true }).setLngLat([point[1], point[0]]).addTo(instance)
       const report = () => {
-        const at = handle.getLngLat()
+        const dropped = handle.getLngLat()
+        // A point dragged near other track lands on it, so a new end joins an old line. Hold Alt to move freely.
+        const snapped = altDownRef.current
+          ? null
+          : snapToTracks({ lat: dropped.lat, lng: dropped.lng }, trackLinesRef.current, instance.getZoom(), selectedTrackId)
+        const at = snapped ?? { lat: dropped.lat, lng: dropped.lng }
+        if (snapped) handle.setLngLat([snapped.lng, snapped.lat])
         const next = (selectedPointsRef.current ?? selectedPoints).map((p) => [...p] as TrackPoint)
         next[index] = [at.lat, at.lng]
         emit(next)
