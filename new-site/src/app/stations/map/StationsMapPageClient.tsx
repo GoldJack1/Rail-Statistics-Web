@@ -33,6 +33,8 @@ import { countPendingChangesForCollection } from '@/utils/pendingChangesByCollec
 import { pathnameForReviewPendingSource } from '@/utils/reviewPendingNavigation'
 import { useStationAdminMode } from '@/hooks/useStationAdminMode'
 import { useIsStationEditor } from '@/hooks/useIsStationEditor'
+import { useStationPlatformEditor, type PlatformEditorStation } from '@/hooks/useStationPlatformEditor'
+import StationPlatformEditorPanel from '@/components/maps/StationPlatformEditorPanel'
 import { useStationAdminSidebarSections } from '@/hooks/useStationAdminSidebarSections'
 import { useMapsTimelineSession } from '@/hooks/useMapsTimelineSession'
 import { useMapPageChromeScrollSnap } from '@/hooks/useMapPageChromeScrollSnap'
@@ -56,9 +58,7 @@ import '../../admin/stations/StationsPageRefactored.css'
 import './StationsMapPage.css'
 import './StationsMapTimeline.css'
 
-const StationPlatformEditor = dynamic(() => import('@/components/maps/StationPlatformEditor'), { ssr: false })
-
-const StationsOsmMap = dynamic(() => import('@/components/maps/StationsOsmMap'), {
+const StationsOsmMap = dynamic(() => import('@/components/maps/StationsTracksMap'), {
   ssr: false,
   loading: () => (
     <div className="stations-osm-map stations-osm-map--loading" aria-busy="true" aria-label="Loading map" />
@@ -90,7 +90,9 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const [selectedStation, setSelectedStation] = useState<Station | null>(null)
   // sessionStorage must restore after mount to avoid SSR hydration mismatches
   const [isEditMode, setIsEditMode] = useState(false)
-  const [platformEditorOpen, setPlatformEditorOpen] = useState(false)
+  const [platformStation, setPlatformStation] = useState<PlatformEditorStation | null>(null)
+  const [platformFocus, setPlatformFocus] = useState<{ lat: number; lng: number; nonce: number } | null>(null)
+  const platformEditor = useStationPlatformEditor(platformStation)
   const { isEditor: isStationEditor } = useIsStationEditor()
   const [isAddStationMode, setIsAddStationMode] = useState(false)
   const [stationDetailsLoading, setStationDetailsLoading] = useState(false)
@@ -536,6 +538,21 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
           timelineShowOrderOfOpening={timelineShowOrderOfOpening}
           onTimelineShowOrderOfOpeningChange={setTimelineShowOrderOfOpening}
           collapsed={!sidebarVisible}
+          platformEditorContent={
+            platformStation ? (
+              <StationPlatformEditorPanel
+                stationName={platformStation.name}
+                platforms={platformEditor.platforms}
+                loading={platformEditor.loading}
+                saving={platformEditor.saving}
+                message={platformEditor.message}
+                onAdd={platformEditor.addPlatform}
+                onSave={platformEditor.save}
+                onClose={() => setPlatformStation(null)}
+                onFocus={(platform) => setPlatformFocus({ lat: platform.lat, lng: platform.lng, nonce: Date.now() })}
+              />
+            ) : null
+          }
           timelineContent={
             showSuperTramTimeline && !shouldGateAllNetworks && sidebarVisible ? (
               <StationsMapTimeline
@@ -558,7 +575,7 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
           }
         />
         <div className="stations-map-page__layout">
-          <main className={platformEditorOpen ? 'stations-main station-platform-editor-open' : 'stations-main'}>
+          <main className="stations-main">
             {shouldGateAllNetworks ? (
               <MapLiteModeGate
                 onSelectNetwork={handleNetworkViewChange}
@@ -587,23 +604,20 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 liteMode={isLiteMode}
                 fitNonce={mapFitNonce}
                 dataReady={dataReady}
+                editingStation={platformStation}
+                platformPins={platformEditor.platforms}
+                onPlatformMove={platformEditor.movePlatform}
+                platformFocus={platformFocus}
               >
                 <StationsMapSelectedCardFloat
                   station={selectedStation}
                   isPendingNew={selectedStationIsPending}
                   detailsLoading={stationDetailsLoading}
                   isEditMode={isAdminMode && isEditMode}
-                  onEditPlatforms={isAdminMode && isStationEditor ? () => setPlatformEditorOpen(true) : undefined}
+                  onEditPlatforms={isAdminMode && isStationEditor ? () => setPlatformStation({ name: selectedStation?.stationName ?? '', latitude: selectedStation?.latitude ?? 0, longitude: selectedStation?.longitude ?? 0 }) : undefined}
                 />
               </StationsOsmMap>
             )}
-            {platformEditorOpen && selectedStation ? (
-              <StationPlatformEditor
-                key={getStationMapKey(selectedStation)}
-                station={{ name: selectedStation.stationName, latitude: selectedStation.latitude, longitude: selectedStation.longitude }}
-                onClose={() => setPlatformEditorOpen(false)}
-              />
-            ) : null}
           </main>
           {!shouldGateAllNetworks && (
             <StationsMapTimelineFloat

@@ -1,0 +1,572 @@
+'use client'
+
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { CornersIn, CornersOut, Minus, NavigationArrow, Plus, Stack } from '@phosphor-icons/react'
+import * as maplibregl from 'maplibre-gl'
+import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import { BUTCircleButton } from '../buttons'
+import { SidePane } from '../darwin/SidePane/SidePane'
+import { ensurePmtiles } from '../darwin/ServiceJourneyMap/ServiceTracksMap'
+import {
+  NETWORK_LABELS,
+  isNetworkCollection,
+  type NetworkCollectionId,
+  type NetworkViewFilter,
+} from '../../constants/stationCollections'
+import {
+  NETWORK_MAP_COLORS,
+  NETWORK_MAP_FALLBACK_COLOR,
+  PENDING_NEW_STATION_MAP_COLOR,
+  SELECTED_MARKER_BORDER_COLOR,
+} from '../../constants/stationNetworkMapColors'
+import { getStationMapKey, getStationNetworkCollectionId } from '../../utils/stationAreaSlug'
+import { isValidStationCoordinate } from '../../utils/stationCoordinates'
+import { LIGHTRAIL_COLLECTION_ID } from '../../utils/lightRailStationFields'
+import { isStationVisibleInTimelineStep, type SuperTramTimelineCutoff } from '../../utils/superTramTimeline'
+import { STATIONS_MAP_EMPTY_CENTER, STATIONS_MAP_FIT_MAX_ZOOM, STATIONS_MAP_SINGLE_STATION_ZOOM } from '../../utils/mapsFitBounds'
+import { ensureOrmSmoothProtocol } from '../../utils/ormSmoothTiles'
+import {
+  canonicalTracksBasemap,
+  OPENRAILWAYMAP_MAX_ZOOM,
+  TRACKS_BASEMAP_GROUPS,
+  TRACKS_RAIL_CREDIT,
+  tracksBasemapCredit,
+  tracksMapStyle,
+  type TracksBasemap,
+} from '../../utils/tracksDarkStyle'
+import type { EditorPlatform } from '../../hooks/useStationPlatformEditor'
+import type { Station } from '../../types'
+import { MapAddStationContextMenu, type MapAddStationContextMenuState } from './MapAddStationContextMenu'
+import { MapSelectedCardDock } from './MapSelectedCardDock'
+import '../darwin/ServiceJourneyMap/ServiceJourneyMap.css'
+import './MapZoomControls.css'
+import './MapUserLocation.css'
+import './StationsOsmMap.css'
+import './StationPlatformEditor.css'
+
+const BASEMAP_KEY = 'rs.service-map.basemap'
+const VIEW_KEY = 'rs.stations-tracks-map.view'
+const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+
+function storedBasemap(): TracksBasemap {
+  try {
+    return canonicalTracksBasemap(localStorage.getItem(BASEMAP_KEY)) ?? 'detailed'
+  } catch {
+    return 'detailed'
+  }
+}
+
+function readView(network: string): { lat: number; lng: number; zoom: number } | null {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(`${VIEW_KEY}.${network}`) || 'null')
+    return raw && Number.isFinite(raw.lat) && Number.isFinite(raw.lng) && Number.isFinite(raw.zoom) ? raw : null
+  } catch {
+    return null
+  }
+}
+
+function writeView(network: string, view: { lat: number; lng: number; zoom: number } | null) {
+  try {
+    if (view) sessionStorage.setItem(`${VIEW_KEY}.${network}`, JSON.stringify(view))
+    else sessionStorage.removeItem(`${VIEW_KEY}.${network}`)
+  } catch {
+    /* The camera is simply not remembered. */
+  }
+}
+
+function legendCollection(station: Station, networkView: NetworkViewFilter): NetworkCollectionId | null {
+  const id =
+    station.sourceCollectionId && isNetworkCollection(station.sourceCollectionId)
+      ? station.sourceCollectionId
+      : getStationNetworkCollectionId(station, networkView !== 'all' ? networkView : undefined)
+  return id && isNetworkCollection(id) ? id : null
+}
+
+interface StationsTracksMapProps {
+  stations: Station[]
+  publishedStations: Station[]
+  pendingNewStationKeys?: ReadonlySet<string>
+  networkView: NetworkViewFilter
+  selectedStationId: string | null
+  onStationSelect: (station: Station) => void
+  onStationClear: () => void
+  allowAddStation?: boolean
+  addStationMode?: boolean
+  onAddStationAtLocation?: (latitude: number, longitude: number) => void
+  onAddStationModeChange?: (enabled: boolean) => void
+  timelineCutoff?: SuperTramTimelineCutoff | null
+  timelineVisibleStationIds?: ReadonlySet<string> | null
+  timelineShowUndatedAtMax?: boolean
+  /** Accepted for the shared page props; the camera does not follow openings on this map. */
+  timelineFollowAppearing?: boolean
+  timelineFollowReserveFloatChrome?: boolean
+  liteMode?: boolean
+  fitNonce?: number
+  dataReady?: boolean
+  children?: ReactNode
+  /** Admin platform editor: the station being edited, its pins and where to send moves. */
+  editingStation?: { latitude: number; longitude: number } | null
+  platformPins?: EditorPlatform[]
+  onPlatformMove?: (ref: string, at: { lat: number; lng: number }) => void
+  platformFocus?: { lat: number; lng: number; nonce: number } | null
+}
+
+/**
+ * The stations map on the same MapLibre, rail map and basemaps as the service
+ * pages. Stations are one GeoJSON circle layer, so every pin draws without culling.
+ */
+export default function StationsTracksMap({
+  stations,
+  publishedStations,
+  pendingNewStationKeys = new Set<string>(),
+  networkView,
+  selectedStationId,
+  onStationSelect,
+  onStationClear,
+  allowAddStation = false,
+  addStationMode = false,
+  onAddStationAtLocation,
+  onAddStationModeChange,
+  timelineCutoff = null,
+  timelineVisibleStationIds = null,
+  timelineShowUndatedAtMax = true,
+  fitNonce = 0,
+  dataReady = true,
+  children,
+  editingStation = null,
+  platformPins = [],
+  onPlatformMove,
+  platformFocus = null,
+}: StationsTracksMapProps) {
+  const stageRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<MapLibreMap | null>(null)
+  const [map, setMap] = useState<MapLibreMap | null>(null)
+  const [zoom, setZoom] = useState(5)
+  const [basemap, setBasemap] = useState<TracksBasemap>(storedBasemap)
+  const basemapRef = useRef(basemap)
+  const [layersOpen, setLayersOpen] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [immersive, setImmersive] = useState(false)
+  const [addStationMenu, setAddStationMenu] = useState<MapAddStationContextMenuState | null>(null)
+  const stationsRef = useRef<Map<string, Station>>(new Map())
+  const dataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
+  const userCameraRef = useRef(false)
+  const fitKeyRef = useRef('')
+  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView })
+  const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map())
+  const platformMoveRef = useRef(onPlatformMove)
+
+  useEffect(() => {
+    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView }
+    platformMoveRef.current = onPlatformMove
+  })
+
+  const { collection, byKey } = useMemo(() => {
+    const byKey = new Map<string, Station>()
+    const features: GeoJSON.Feature[] = []
+    for (const station of stations) {
+      if (!isValidStationCoordinate(station.latitude, station.longitude)) continue
+      const key = getStationMapKey(station)
+      byKey.set(key, station)
+      const pending = pendingNewStationKeys.has(key)
+      const id = legendCollection(station, networkView)
+      const visible =
+        timelineCutoff === null || station.sourceCollectionId !== LIGHTRAIL_COLLECTION_ID
+          ? true
+          : isStationVisibleInTimelineStep(station, {
+              cutoff: timelineCutoff,
+              visibleStationIds: timelineVisibleStationIds,
+              showIncompleteAtMax: timelineShowUndatedAtMax,
+            })
+      features.push({
+        type: 'Feature',
+        properties: {
+          key,
+          visible,
+          selected: key === selectedStationId,
+          color: pending ? PENDING_NEW_STATION_MAP_COLOR : id ? NETWORK_MAP_COLORS[id] : NETWORK_MAP_FALLBACK_COLOR,
+        },
+        geometry: { type: 'Point', coordinates: [station.longitude, station.latitude] },
+      })
+    }
+    return { collection: { type: 'FeatureCollection', features } as GeoJSON.FeatureCollection, byKey }
+  }, [stations, pendingNewStationKeys, networkView, selectedStationId, timelineCutoff, timelineVisibleStationIds, timelineShowUndatedAtMax])
+
+  useEffect(() => {
+    stationsRef.current = byKey
+    dataRef.current = collection
+    const source = mapRef.current?.getSource('stations') as GeoJSONSource | undefined
+    source?.setData(collection)
+  }, [collection, byKey])
+
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    ensurePmtiles()
+    ensureOrmSmoothProtocol()
+    const saved = readView(handlers.current.networkView)
+    if (saved) userCameraRef.current = true
+    const instance = new maplibregl.Map({
+      container,
+      style: tracksMapStyle(basemapRef.current, true),
+      center: saved ? [saved.lng, saved.lat] : [STATIONS_MAP_EMPTY_CENTER[1], STATIONS_MAP_EMPTY_CENTER[0]],
+      zoom: saved ? saved.zoom : 5,
+      minZoom: 3,
+      maxZoom: OPENRAILWAYMAP_MAX_ZOOM,
+      maxCanvasSize: [8192, 8192],
+      attributionControl: false,
+      fadeDuration: 0,
+    })
+    mapRef.current = instance
+    instance.on('zoom', () => setZoom(instance.getZoom()))
+
+    const addLayers = () => {
+      if (instance.getSource('stations')) return
+      instance.addSource('stations', { type: 'geojson', data: dataRef.current })
+      const mobile = window.matchMedia('(max-width: 639px)').matches
+      const shown: maplibregl.FilterSpecification = ['==', ['get', 'visible'], true]
+      instance.addLayer({
+        id: 'stations-hit',
+        type: 'circle',
+        source: 'stations',
+        filter: shown,
+        paint: { 'circle-radius': mobile ? 18 : 12, 'circle-opacity': 0 },
+      })
+      instance.addLayer({
+        id: 'stations-dots',
+        type: 'circle',
+        source: 'stations',
+        filter: shown,
+        layout: { 'circle-sort-key': ['case', ['get', 'selected'], 1, 0] },
+        paint: {
+          'circle-color': ['get', 'color'],
+          'circle-radius': ['case', ['get', 'selected'], mobile ? 11 : 10, mobile ? 8 : 7],
+          'circle-stroke-width': ['case', ['get', 'selected'], 3, 2],
+          'circle-stroke-color': ['case', ['get', 'selected'], SELECTED_MARKER_BORDER_COLOR, '#ffffff'],
+          'circle-opacity': 0.95,
+        },
+      })
+    }
+    instance.on('style.load', addLayers)
+    if (instance.isStyleLoaded()) addLayers()
+
+    instance.on('click', (event) => {
+      const hit = instance.getLayer('stations-hit')
+        ? instance.queryRenderedFeatures(event.point, { layers: ['stations-hit'] })[0]
+        : undefined
+      const current = handlers.current
+      if (current.addStationMode && current.onAddStationAtLocation) {
+        current.onAddStationAtLocation(event.lngLat.lat, event.lngLat.lng)
+        return
+      }
+      const station = hit ? stationsRef.current.get(String(hit.properties?.key)) : undefined
+      if (station) {
+        current.onStationSelect(station)
+        return
+      }
+      current.onStationClear()
+      setAddStationMenu(null)
+    })
+    instance.on('contextmenu', (event) => {
+      event.originalEvent.preventDefault()
+      const current = handlers.current
+      if (!current.allowAddStation || !current.onAddStationAtLocation) return
+      setAddStationMenu({
+        x: event.originalEvent.clientX,
+        y: event.originalEvent.clientY,
+        latitude: event.lngLat.lat,
+        longitude: event.lngLat.lng,
+      })
+    })
+    instance.on('mousemove', (event) => {
+      if (!instance.getLayer('stations-hit')) return
+      const over = instance.queryRenderedFeatures(event.point, { layers: ['stations-hit'] }).length > 0
+      instance.getCanvas().style.cursor = handlers.current.addStationMode ? 'crosshair' : over ? 'pointer' : ''
+    })
+    instance.on('moveend', (event) => {
+      if (!(event as { originalEvent?: unknown }).originalEvent) return
+      userCameraRef.current = true
+      const centre = instance.getCenter()
+      writeView(handlers.current.networkView, { lat: centre.lat, lng: centre.lng, zoom: instance.getZoom() })
+    })
+    setMap(instance)
+    const markers = markersRef.current
+    return () => {
+      markers.forEach((marker) => marker.remove())
+      markers.clear()
+      instance.remove()
+      mapRef.current = null
+      setMap(null)
+    }
+  }, [])
+
+  useEffect(() => {
+    basemapRef.current = basemap
+    mapRef.current?.setStyle(tracksMapStyle(basemap, true))
+  }, [basemap])
+
+  // Fit the network once its pins are ready; a network tab press (fitNonce) refits.
+  useEffect(() => {
+    const instance = mapRef.current
+    if (!instance || !dataReady || editingStation) return
+    const key = `${networkView}:${fitNonce}`
+    if (fitKeyRef.current === key) return
+    if (fitKeyRef.current && fitKeyRef.current.split(':')[0] === networkView && fitKeyRef.current !== key) {
+      userCameraRef.current = false
+      writeView(networkView, null)
+    }
+    if (userCameraRef.current && !fitKeyRef.current) {
+      fitKeyRef.current = key
+      return
+    }
+    const points = publishedStations.filter((station) => isValidStationCoordinate(station.latitude, station.longitude))
+    if (!points.length) return
+    fitKeyRef.current = key
+    userCameraRef.current = false
+    if (points.length === 1) {
+      instance.jumpTo({ center: [points[0].longitude, points[0].latitude], zoom: STATIONS_MAP_SINGLE_STATION_ZOOM })
+      return
+    }
+    const bounds = new maplibregl.LngLatBounds()
+    points.forEach((station) => bounds.extend([station.longitude, station.latitude]))
+    instance.fitBounds(bounds, { padding: { top: 60, left: 60, right: 60, bottom: 40 }, maxZoom: STATIONS_MAP_FIT_MAX_ZOOM, duration: 0 })
+  }, [map, dataReady, publishedStations, networkView, fitNonce, editingStation])
+
+  // A station picked from the list or search comes into view.
+  useEffect(() => {
+    const instance = mapRef.current
+    if (!instance || !selectedStationId) return
+    const station = stationsRef.current.get(selectedStationId)
+    if (!station) return
+    if (!instance.getBounds().contains([station.longitude, station.latitude])) {
+      instance.easeTo({ center: [station.longitude, station.latitude], zoom: Math.max(instance.getZoom(), 11) })
+    }
+  }, [selectedStationId, map])
+
+  // Editing a station's platforms: close up on it.
+  const editLat = editingStation?.latitude
+  const editLng = editingStation?.longitude
+  useEffect(() => {
+    const instance = mapRef.current
+    if (!instance || editLat == null || editLng == null) return
+    instance.flyTo({ center: [editLng, editLat], zoom: Math.max(instance.getZoom(), 17), duration: 600 })
+  }, [map, editLat, editLng])
+
+  useEffect(() => {
+    const instance = mapRef.current
+    if (!instance || !platformFocus) return
+    instance.flyTo({ center: [platformFocus.lng, platformFocus.lat], zoom: Math.max(instance.getZoom(), 18), duration: 500 })
+  }, [platformFocus])
+
+  useEffect(() => {
+    const instance = mapRef.current
+    if (!instance) return
+    const pins = editingStation ? platformPins : []
+    const live = new Set(pins.map((pin) => pin.ref))
+    markersRef.current.forEach((marker, ref) => {
+      if (live.has(ref)) return
+      marker.remove()
+      markersRef.current.delete(ref)
+    })
+    for (const pin of pins) {
+      const existing = markersRef.current.get(pin.ref)
+      if (existing) {
+        existing.setLngLat([pin.lng, pin.lat])
+        continue
+      }
+      const element = document.createElement('div')
+      element.className = 'station-platform-editor__pin'
+      element.textContent = pin.ref
+      const marker = new maplibregl.Marker({ element, draggable: true }).setLngLat([pin.lng, pin.lat]).addTo(instance)
+      marker.on('dragend', () => {
+        const at = marker.getLngLat()
+        platformMoveRef.current?.(pin.ref, { lat: at.lat, lng: at.lng })
+      })
+      markersRef.current.set(pin.ref, marker)
+    }
+  }, [map, platformPins, editingStation])
+
+  useEffect(() => {
+    const onChange = () => setFullscreen(document.fullscreenElement === stageRef.current)
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
+
+  useEffect(() => {
+    mapRef.current?.resize()
+  }, [fullscreen, immersive])
+
+  const toggleFullscreen = () => {
+    const stage = stageRef.current
+    if (!stage) return
+    if (document.fullscreenElement === stage || immersive) {
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+      setImmersive(false)
+      return
+    }
+    if (typeof stage.requestFullscreen !== 'function') {
+      setImmersive(true)
+      return
+    }
+    void stage.requestFullscreen().catch(() => setImmersive(true))
+  }
+
+  const askLocation = () => {
+    if (!mapRef.current || !navigator.geolocation) return
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        mapRef.current?.flyTo({
+          center: [position.coords.longitude, position.coords.latitude],
+          zoom: Math.max(mapRef.current.getZoom(), 13),
+        })
+      },
+      () => {
+        /* A refusal leaves the map where it is. */
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+    )
+  }
+
+  useEffect(() => {
+    if (!addStationMode) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') handlers.current.onAddStationModeChange?.(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [addStationMode])
+
+  const legend = useMemo(() => {
+    if (networkView !== 'all') return []
+    const seen = new Set<NetworkCollectionId>()
+    for (const station of stations) {
+      const id = legendCollection(station, networkView)
+      if (id) seen.add(id)
+    }
+    return [...seen]
+  }, [stations, networkView])
+
+  return (
+    <div
+      className={[
+        'stations-osm-map',
+        addStationMode ? 'stations-osm-map--add-station-mode' : '',
+        allowAddStation ? 'stations-osm-map--admin-add' : '',
+      ].filter(Boolean).join(' ')}
+    >
+      <div
+        ref={stageRef}
+        className={immersive ? 'stations-osm-map__stage station-platform-editor--immersive' : 'stations-osm-map__stage'}
+      >
+        <div ref={containerRef} className="stations-osm-map__canvas svc-journey-map__canvas--tracks" aria-label="Map" />
+        {addStationMode ? (
+          <p className="stations-osm-map__add-mode-hint" role="status">Click the map to add a station · Esc to exit</p>
+        ) : null}
+        {allowAddStation && !addStationMode ? (
+          <MapAddStationContextMenu
+            menu={addStationMenu}
+            onClose={() => setAddStationMenu(null)}
+            onAddStation={(latitude, longitude) => onAddStationAtLocation?.(latitude, longitude)}
+          />
+        ) : null}
+        {legend.length > 0 ? (
+          <ul className="stations-osm-map__legend" aria-label="Map marker colours">
+            {legend.map((id) => (
+              <li key={id} className="stations-osm-map__legend-item">
+                <span className="stations-osm-map__legend-dot" style={{ backgroundColor: NETWORK_MAP_COLORS[id] }} aria-hidden="true" />
+                <span className="stations-osm-map__legend-label">{NETWORK_LABELS[id]}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {children ? <MapSelectedCardDock stageRef={stageRef}>{children}</MapSelectedCardDock> : null}
+        <SidePane open={layersOpen} title="Map style" onClose={() => setLayersOpen(false)}>
+          {TRACKS_BASEMAP_GROUPS.map((group) => (
+            <section key={group.title} className="svc-journey-map__layer-group" aria-label={group.title}>
+              <h3 className="svc-journey-map__layer-title">{group.title}</h3>
+              <div className="svc-journey-map__layer-grid" role="radiogroup" aria-label={group.title}>
+                {group.styles.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={basemap === item.id}
+                    className={basemap === item.id ? 'svc-journey-map__layer-option svc-journey-map__layer-option--on' : 'svc-journey-map__layer-option'}
+                    onClick={() => {
+                      try {
+                        localStorage.setItem(BASEMAP_KEY, item.id)
+                      } catch {
+                        /* The choice still applies for this visit. */
+                      }
+                      setBasemap(item.id)
+                      setLayersOpen(false)
+                    }}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img className="svc-journey-map__layer-swatch" src={`/map-styles/${item.id}.jpg`} alt="" />
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))}
+        </SidePane>
+        {map
+          ? createPortal(
+              <>
+                <div className="map-zoom-control">
+                  <BUTCircleButton
+                    type="button"
+                    ariaLabel="Zoom in"
+                    icon={<Plus size={16} weight="bold" aria-hidden />}
+                    disabled={zoom >= map.getMaxZoom()}
+                    onClick={() => map.zoomIn()}
+                  />
+                  <BUTCircleButton
+                    type="button"
+                    ariaLabel="Zoom out"
+                    icon={<Minus size={16} weight="bold" aria-hidden />}
+                    disabled={zoom <= map.getMinZoom()}
+                    onClick={() => map.zoomOut()}
+                  />
+                  <div className="svc-journey-map__layer">
+                    <BUTCircleButton
+                      type="button"
+                      ariaLabel="Map style"
+                      pressed={layersOpen}
+                      instantAction
+                      icon={<Stack size={16} weight="bold" aria-hidden />}
+                      onClick={() => setLayersOpen(true)}
+                    />
+                  </div>
+                </div>
+                <p className="svc-journey-map__imagery">
+                  {[tracksBasemapCredit(basemap), TRACKS_RAIL_CREDIT].filter(Boolean).join('\n')}
+                </p>
+                <div className="map-user-location">
+                  <BUTCircleButton
+                    type="button"
+                    ariaLabel="Show my location"
+                    icon={<NavigationArrow size={16} weight="bold" aria-hidden />}
+                    onClick={askLocation}
+                  />
+                </div>
+                <div className="svc-journey-map__fullscreen">
+                  <BUTCircleButton
+                    type="button"
+                    ariaLabel={fullscreen || immersive ? 'Exit full screen' : 'Full screen'}
+                    icon={fullscreen || immersive ? <CornersIn size={16} weight="bold" aria-hidden /> : <CornersOut size={16} weight="bold" aria-hidden />}
+                    onClick={toggleFullscreen}
+                  />
+                </div>
+              </>,
+              map.getContainer(),
+            )
+          : null}
+      </div>
+    </div>
+  )
+}

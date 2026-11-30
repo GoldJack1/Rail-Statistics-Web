@@ -150,6 +150,8 @@ export interface StationsBrowseSidebarProps {
   collapsed?: boolean
   /** Map page: SuperTram timeline controls when the side panel is open. */
   timelineContent?: React.ReactNode
+  /** Map page, admin: platform editor section shown above Search. */
+  platformEditorContent?: React.ReactNode
 }
 
 const StationsBrowseSidebar: React.FC<StationsBrowseSidebarProps> = ({
@@ -223,6 +225,7 @@ const StationsBrowseSidebar: React.FC<StationsBrowseSidebarProps> = ({
   onTimelineShowOrderOfOpeningChange,
   collapsed = false,
   timelineContent,
+  platformEditorContent,
 }) => {
   const supertramFiltersPanelId = useId()
   const irishNiFiltersPanelId = useId()
@@ -599,6 +602,7 @@ const StationsBrowseSidebar: React.FC<StationsBrowseSidebarProps> = ({
     >
       <SidebarPanel className="stations-sidebar-panel">
         {showCloudSyncCue ? <StationsCloudSyncCue /> : null}
+        {platformEditorContent}
         <SidebarDropdownSection
           title="Search"
           expanded={sidebarSections.search}
