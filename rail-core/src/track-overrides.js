@@ -263,7 +263,7 @@ export function saveTracks(input) {
 
 let networkCache = { stamp: -1, size: -1, json: "" };
 
-const r5n = (n) => Math.round(n * 1e5) / 1e5;
+const r5n = (n) => Math.round(n * 1e6) / 1e6;
 
 /**
  * Our whole rail geometry as the maps draw it: the imported lines with hand edits in (hidden lines

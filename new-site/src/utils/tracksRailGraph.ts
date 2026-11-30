@@ -2,6 +2,8 @@ import type { LatLngTuple } from './brouterRailRoute'
 
 /** About 12 m. Close enough to weld a shared junction, fine enough to keep a curve. */
 const GRAPH_CELL = 0.00012
+/** About 1 m. For dense data, where two tracks 4 m apart must stay two tracks. */
+const FINE_CELL = 0.00001
 const DENSIFY_M = 60
 const WELD_M = 200
 /** Buckets for finding a line end's neighbour. About 200 m. */
@@ -33,7 +35,7 @@ const HEADING_PI = 31_416
 const NO_HEADING = 32_767
 
 /** Bump when the graph's shape changes, so a saved copy is rebuilt. */
-export const RAIL_GRAPH_REVISION = 4
+export const RAIL_GRAPH_REVISION = 5
 
 export type LngLat = [number, number]
 
@@ -118,17 +120,19 @@ function densify(line: LngLat[]): Point[] {
  * Tracks that run side by side are stepped across, so a parallel pair in
  * London does not send the train out via the tube.
  */
-export function buildRailGraph(lines: LngLat[][], options: { stepAcross?: boolean } = {}): RailGraph {
+export function buildRailGraph(lines: LngLat[][], options: { stepAcross?: boolean; fine?: boolean } = {}): RailGraph {
   // Tracks that run side by side are stepped across by default. With `stepAcross: false` a route can
   // change track only where lines actually join, at a junction, and never between parallel tracks.
   const stepAcross = options.stepAcross !== false
+  // `fine` keeps every point of full-detail geometry. Points within a metre are one node, not a 12 m cell.
+  const cell = options.fine ? FINE_CELL : GRAPH_CELL
   const index = new Map<number, number>()
   const lons: number[] = []
   const lats: number[] = []
   const nodeAt = (p: Point): number => {
-    const gx = Math.round(p.lon / GRAPH_CELL)
-    const gy = Math.round(p.lat / GRAPH_CELL)
-    const key = nodeKey(gx, gy)
+    const gx = Math.round(p.lon / cell)
+    const gy = Math.round(p.lat / cell)
+    const key = gx * 16_000_000 + gy
     const existing = index.get(key)
     if (existing !== undefined) return existing
     const id = lons.length

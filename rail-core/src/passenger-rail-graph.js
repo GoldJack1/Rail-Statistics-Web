@@ -2,6 +2,7 @@
 // Rebuild with: cd new-site && ./node_modules/.bin/esbuild src/utils/tracksRailGraph.ts --bundle --format=esm --platform=neutral --outfile=../rail-core/src/passenger-rail-graph.js
 // src/utils/tracksRailGraph.ts
 var GRAPH_CELL = 12e-5;
+var FINE_CELL = 1e-5;
 var DENSIFY_M = 60;
 var WELD_M = 200;
 var WELD_CELL = 2e-3;
@@ -19,7 +20,7 @@ var REVERSAL_PENALTY_M = 1e4;
 var TURN_SHARP = 26180;
 var HEADING_PI = 31416;
 var NO_HEADING = 32767;
-var RAIL_GRAPH_REVISION = 4;
+var RAIL_GRAPH_REVISION = 5;
 function metres(a, b) {
   const rad = Math.PI / 180;
   const dLat = (b.lat - a.lat) * rad;
@@ -71,13 +72,14 @@ function densify(line) {
 }
 function buildRailGraph(lines, options = {}) {
   const stepAcross = options.stepAcross !== false;
+  const cell = options.fine ? FINE_CELL : GRAPH_CELL;
   const index = /* @__PURE__ */ new Map();
   const lons = [];
   const lats = [];
   const nodeAt = (p) => {
-    const gx = Math.round(p.lon / GRAPH_CELL);
-    const gy = Math.round(p.lat / GRAPH_CELL);
-    const key = nodeKey(gx, gy);
+    const gx = Math.round(p.lon / cell);
+    const gy = Math.round(p.lat / cell);
+    const key = gx * 16e6 + gy;
     const existing = index.get(key);
     if (existing !== void 0) return existing;
     const id = lons.length;
@@ -258,10 +260,10 @@ function buildRailGraph(lines, options = {}) {
   }
   const snap = /* @__PURE__ */ new Map();
   for (let id = 0; id < nodeCount; id++) {
-    const cell = snapKey(Math.round(lons[id] / 0.01), Math.round(lats[id] / 0.01));
-    const bucket = snap.get(cell);
+    const cell2 = snapKey(Math.round(lons[id] / 0.01), Math.round(lats[id] / 0.01));
+    const bucket = snap.get(cell2);
     if (bucket) bucket.push(id);
-    else snap.set(cell, [id]);
+    else snap.set(cell2, [id]);
   }
   return {
     lons: Float64Array.from(lons),

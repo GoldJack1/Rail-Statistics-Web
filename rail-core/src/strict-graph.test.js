@@ -45,3 +45,16 @@ test("an own route is refused when a leg is missing or goes the long way round",
   assert.equal(await ownRailRoute([a, b], async () => roundAbout), null);
   assert.equal((await ownRailRoute([a, b, a], async (p, q) => [p, q])).length, 3);
 });
+
+test("fine cells keep two tracks 4 m apart as two tracks and keep a curve's points", () => {
+  const near = 0.000036;
+  const dense = (y) => Array.from({ length: 41 }, (_, i) => [west + i * 0.00025, y]);
+  const pair = [dense(lat), dense(lat + near), [[east, lat], [east, lat + near]]];
+  pair[2] = [[west + 40 * 0.00025, lat], [west + 40 * 0.00025, lat + near]];
+  const graph = buildRailGraph(pair, { stepAcross: false, fine: true });
+  const path = routeOnGraph(graph, { lat, lng: west }, { lat: lat + near, lng: west });
+  assert.ok(path);
+  assert.ok(length(path) > 1200, "no step across 4 m of space before the junction");
+  const along = routeOnGraph(graph, { lat, lng: west }, { lat, lng: west + 40 * 0.00025 });
+  assert.ok(along.length >= 40, "every point of the line is kept");
+});

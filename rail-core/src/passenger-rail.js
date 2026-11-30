@@ -59,7 +59,7 @@ export function ensurePassengerRail() {
     rebuilding = new Promise((resolve) => setTimeout(resolve, 0))
       .then(() => {
         const lines = effectiveLines(importedRailLines());
-        graph = buildRailGraph(lines, { stepAcross: false });
+        graph = buildRailGraph(lines, { stepAcross: false, fine: true });
         builtStamp = stamp;
         journeyCache.clear();
         console.log(`passenger rail rebuilt, ${lines.length} lines`);
@@ -80,7 +80,7 @@ export function ensurePassengerRail() {
         }
         const lines = effectiveLines(importedRailLines());
         if (lines.length < 1) return null;
-        graph = buildRailGraph(lines, { stepAcross: false });
+        graph = buildRailGraph(lines, { stepAcross: false, fine: true });
         builtStamp = stamp;
         console.log(`passenger rail ${lines.length} lines from ${file}`);
         return graph;
