@@ -17,7 +17,7 @@ export type LiveMarker = {
   importedLat?: number
   importedLng?: number
   /** A line across the tracks: the marker is drawn where each route crosses it. */
-  gate?: [[number, number], [number, number]] | null
+  gate?: Array<[number, number]> | null
   /** Edited here and not saved yet. */
   changed?: boolean
   /** Placed here and not saved yet. `id` is a temporary key until it saves. */

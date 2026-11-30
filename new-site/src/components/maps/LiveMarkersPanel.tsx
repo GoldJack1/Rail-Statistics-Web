@@ -60,7 +60,8 @@ export default function LiveMarkersPanel({
   onDiscard: (id: string) => void
   gate: {
     drawing: boolean
-    waitingForSecond: boolean
+    pointCount: number
+    onFinish: () => void
     onDraw: () => void
     onCancel: () => void
     onClear: () => void
@@ -157,7 +158,10 @@ export default function LiveMarkersPanel({
                 <div className="lm-row">
                   <span>Line across tracks</span>
                   {gate.drawing ? (
-                    <button type="button" className="lm-btn" onClick={gate.onCancel}>Cancel</button>
+                    <span className="lm-inline">
+                      <button type="button" className="lm-btn lm-btn--primary" onClick={gate.onFinish} disabled={gate.pointCount < 2}>Done</button>
+                      <button type="button" className="lm-btn" onClick={gate.onCancel}>Cancel</button>
+                    </span>
                   ) : (
                     <span className="lm-inline">
                       <button type="button" className="lm-btn" onClick={gate.onDraw} disabled={!canDraw}>
@@ -169,7 +173,7 @@ export default function LiveMarkersPanel({
                 </div>
                 {gate.drawing ? (
                   <span className="lm-muted">
-                    {gate.waitingForSecond ? 'Click the other side of the tracks.' : 'Click one side of the tracks.'} Esc cancels.
+                    Click along the line you want ({gate.pointCount} point{gate.pointCount === 1 ? '' : 's'}). Enter or Done finishes, Esc cancels.
                   </span>
                 ) : null}
 

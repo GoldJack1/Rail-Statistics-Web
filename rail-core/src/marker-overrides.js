@@ -196,7 +196,7 @@ export function saveMarkers(input) {
       /* A null gate clears the line. */
     } else if (raw?.gate !== undefined) {
       const gate = readGate(raw.gate);
-      if (!gate) return { error: "a line across the tracks needs two points 5 to 600 m apart" };
+      if (!gate) return { error: "a line across the tracks needs 2 to 20 points and to be 5 to 1500 m long" };
       entry.gate = gate.map(([gLat, gLng]) => [Number(gLat.toFixed(6)), Number(gLng.toFixed(6))]);
     } else if (existing?.gate) {
       entry.gate = existing.gate;

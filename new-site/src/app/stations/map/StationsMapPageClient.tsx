@@ -36,7 +36,7 @@ import { useIsStationEditor } from '@/hooks/useIsStationEditor'
 import { useStationPlatformEditor, type PlatformEditorStation } from '@/hooks/useStationPlatformEditor'
 import StationPlatformEditorPanel from '@/components/maps/StationPlatformEditorPanel'
 import LiveMarkersPanel, { type AdminMapView } from '@/components/maps/LiveMarkersPanel'
-import { gateMidpoint, projectOnGate } from '@/utils/gateGeometry'
+import { GATE_MAX_POINTS, gateMidpoint, projectOnGate } from '@/utils/gateGeometry'
 import { useResizableSidebar } from '@/hooks/useResizableSidebar'
 import { useLiveMarkers, type LiveMarkerKind } from '@/hooks/useLiveMarkers'
 import { useStationAdminSidebarSections } from '@/hooks/useStationAdminSidebarSections'
@@ -107,32 +107,31 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const [addMarkerMode, setAddMarkerMode] = useState(false)
   const liveMarkers = useLiveMarkers()
   const [gateDrawing, setGateDrawing] = useState(false)
-  const [gateFirst, setGateFirst] = useState<[number, number] | null>(null)
+  const [gateDraft, setGateDraft] = useState<Array<[number, number]>>([])
   const selectedMarkerId = liveMarkers.selectedId
   const cancelGate = useCallback(() => {
     setGateDrawing(false)
-    setGateFirst(null)
+    setGateDraft([])
   }, [])
+  const finishGate = useCallback(() => {
+    if (!selectedMarkerId || gateDraft.length < 2) return
+    // The line is drawn past the tracks on purpose, so the marker sits in the middle of it.
+    liveMarkers.edit(selectedMarkerId, { gate: gateDraft, ...gateMidpoint(gateDraft) })
+    setGateDrawing(false)
+    setGateDraft([])
+  }, [gateDraft, selectedMarkerId, liveMarkers])
   useEffect(() => {
     if (!gateDrawing) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') cancelGate()
+      if (event.key === 'Enter') finishGate()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [gateDrawing, cancelGate])
+  }, [gateDrawing, cancelGate, finishGate])
   const addGatePoint = useCallback((lat: number, lng: number) => {
-    if (!selectedMarkerId) return
-    if (!gateFirst) {
-      setGateFirst([lat, lng])
-      return
-    }
-    // The line is drawn past the tracks on purpose, so the marker sits in the middle of it.
-    const gate: [[number, number], [number, number]] = [gateFirst, [lat, lng]]
-    liveMarkers.edit(selectedMarkerId, { gate, ...gateMidpoint(gate) })
-    setGateDrawing(false)
-    setGateFirst(null)
-  }, [gateFirst, selectedMarkerId, liveMarkers])
+    setGateDraft((list) => (list.length >= GATE_MAX_POINTS ? list : [...list, [lat, lng]]))
+  }, [])
   const [markerKinds, setMarkerKinds] = useState<Record<LiveMarkerKind, boolean>>({ station: true, junction: true, signal: true, other: true })
   const markerKindCounts = useMemo(() => {
     const counts: Record<LiveMarkerKind, number> = { station: 0, junction: 0, signal: 0, other: 0 }
@@ -644,10 +643,11 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                   onDiscard={liveMarkers.discard}
                   gate={{
                     drawing: gateDrawing,
-                    waitingForSecond: gateFirst !== null,
+                    pointCount: gateDraft.length,
+                    onFinish: finishGate,
                     onDraw: () => {
                       setAddMarkerMode(false)
-                      setGateFirst(null)
+                      setGateDraft([])
                       setGateDrawing(true)
                     },
                     onCancel: cancelGate,
@@ -760,13 +760,13 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 onViewportChange={liveMarkers.load}
                 addMarkerMode={addMarkerMode}
                 gateDrawActive={gateDrawing}
-                gateFirst={gateFirst}
+                gateDraft={gateDraft}
                 onGatePoint={addGatePoint}
-                onGateEndMove={(end, at) => {
+                onGatePointMove={(index, at) => {
                   const marker = liveMarkers.markers.find((item) => item.id === liveMarkers.selectedId)
                   if (!marker?.gate) return
-                  const gate: [[number, number], [number, number]] = [[...marker.gate[0]], [...marker.gate[1]]]
-                  gate[end] = [at.lat, at.lng]
+                  const gate = marker.gate.map((point) => [...point] as [number, number])
+                  gate[index] = [at.lat, at.lng]
                   liveMarkers.edit(marker.id, { gate, ...gateMidpoint(gate) })
                 }}
                 onAddMarkerAt={liveMarkers.add}
