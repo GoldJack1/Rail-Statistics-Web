@@ -6,7 +6,7 @@ import StationCard from '../cards/StationCard/StationCard'
 import LightRailStopCard from '../cards/LightRailStopCard/LightRailStopCard'
 import { isLightRailStop } from '../../utils/stationCardForNetwork'
 import { TrainSimple } from '@phosphor-icons/react'
-import { BUTSquareButton, BUTWideButton } from '../buttons'
+import { BUTBottomRoundedWideButton, BUTWideButton } from '../buttons'
 import { isNetworkCollection } from '../../constants/stationCollections'
 import { buildStationPath, getStationNetworkCollectionId } from '../../utils/stationAreaSlug'
 import { formatMapPanelLocationDisplay } from '../../utils/formatStationLocation'
@@ -87,6 +87,16 @@ const StationsMapSelectedPanel = forwardRef<HTMLElement, StationsMapSelectedPane
                 locationDisplay={locationDisplay}
                 onCardClick={openStation}
                 onInfoClick={openStation}
+                footer={onEditPlatforms && !isPendingNew ? (
+                  <BUTBottomRoundedWideButton
+                    type="button"
+                    width="fill"
+                    icon={<TrainSimple size={18} weight="bold" aria-hidden />}
+                    onClick={onEditPlatforms}
+                  >
+                    Edit platforms
+                  </BUTBottomRoundedWideButton>
+                ) : null}
               />
             ) : (
               <StationCard
@@ -94,19 +104,18 @@ const StationsMapSelectedPanel = forwardRef<HTMLElement, StationsMapSelectedPane
                 locationDisplay={locationDisplay}
                 onCardClick={openStation}
                 onInfoClick={openStation}
+                footer={onEditPlatforms && !isPendingNew ? (
+                  <BUTBottomRoundedWideButton
+                    type="button"
+                    width="fill"
+                    icon={<TrainSimple size={18} weight="bold" aria-hidden />}
+                    onClick={onEditPlatforms}
+                  >
+                    Edit platforms
+                  </BUTBottomRoundedWideButton>
+                ) : null}
               />
             )}
-            {onEditPlatforms && !isPendingNew ? (
-              <div className="stations-map-selected-panel__tools">
-                <BUTSquareButton
-                  type="button"
-                  ariaLabel="Edit platforms"
-                  title="Edit platforms"
-                  icon={<TrainSimple size={18} weight="bold" aria-hidden />}
-                  onClick={onEditPlatforms}
-                />
-              </div>
-            ) : null}
             {isPendingNew && (
               <>
                 <p className="stations-map-selected-panel__pending">Unsaved — pending publish</p>

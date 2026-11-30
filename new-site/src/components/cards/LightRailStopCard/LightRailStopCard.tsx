@@ -15,6 +15,8 @@ interface LightRailStopCardProps {
   locationDisplay: string
   onCardClick: () => void
   onInfoClick: () => void
+  /** Full-width row under the action bar, e.g. an admin tool. */
+  footer?: React.ReactNode
   showOpenedOn?: boolean
   /** When true, appends `(order)` after the opened-on date (admin-only). */
   showOrderOfOpening?: boolean
@@ -27,6 +29,7 @@ const LightRailStopCard: React.FC<LightRailStopCardProps> = ({
   locationDisplay,
   onCardClick,
   onInfoClick,
+  footer,
   showOpenedOn = false,
   showOrderOfOpening = false,
   actionsDisabled = false,
@@ -60,6 +63,7 @@ const LightRailStopCard: React.FC<LightRailStopCardProps> = ({
         stationId={station.id}
         stnarea={station.stnarea ?? ''}
       />
+      {footer}
     </article>
   )
 }

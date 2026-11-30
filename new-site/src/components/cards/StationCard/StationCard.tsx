@@ -10,6 +10,8 @@ interface StationCardProps {
   locationDisplay: string
   onCardClick: () => void
   onInfoClick: () => void
+  /** Full-width row under the action bar, e.g. an admin tool. */
+  footer?: React.ReactNode
   /** Reserve SuperTram line-strip height so mixed All-tab grids align. */
   reserveLineStripSpace?: boolean
   /** When Show Date Opened is on, grow the line-strip spacer by 10px to match light-rail cards. */
@@ -23,6 +25,7 @@ const StationCard: React.FC<StationCardProps> = ({
   locationDisplay,
   onCardClick,
   onInfoClick,
+  footer,
   reserveLineStripSpace = false,
   reserveOpenedOnSpace = false,
   actionsDisabled = false,
@@ -59,6 +62,7 @@ const StationCard: React.FC<StationCardProps> = ({
         stationId={station.id}
         stnarea={station.stnarea ?? ''}
       />
+      {footer}
     </article>
   )
 }
