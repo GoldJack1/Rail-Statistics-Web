@@ -51,6 +51,7 @@ export function importedRailLines() {
   return baseLines;
 }
 
+// The graph changes track only where lines join, at a junction. It never steps between parallel tracks.
 export function ensurePassengerRail() {
   const stamp = trackOverridesStamp();
   if (graph && builtStamp !== stamp && !rebuilding) {
@@ -58,7 +59,7 @@ export function ensurePassengerRail() {
     rebuilding = new Promise((resolve) => setTimeout(resolve, 0))
       .then(() => {
         const lines = effectiveLines(importedRailLines());
-        graph = buildRailGraph(lines);
+        graph = buildRailGraph(lines, { stepAcross: false });
         builtStamp = stamp;
         journeyCache.clear();
         console.log(`passenger rail rebuilt, ${lines.length} lines`);
@@ -79,7 +80,7 @@ export function ensurePassengerRail() {
         }
         const lines = effectiveLines(importedRailLines());
         if (lines.length < 1) return null;
-        graph = buildRailGraph(lines);
+        graph = buildRailGraph(lines, { stepAcross: false });
         builtStamp = stamp;
         console.log(`passenger rail ${lines.length} lines from ${file}`);
         return graph;

@@ -118,7 +118,10 @@ function densify(line: LngLat[]): Point[] {
  * Tracks that run side by side are stepped across, so a parallel pair in
  * London does not send the train out via the tube.
  */
-export function buildRailGraph(lines: LngLat[][]): RailGraph {
+export function buildRailGraph(lines: LngLat[][], options: { stepAcross?: boolean } = {}): RailGraph {
+  // Tracks that run side by side are stepped across by default. With `stepAcross: false` a route can
+  // change track only where lines actually join, at a junction, and never between parallel tracks.
+  const stepAcross = options.stepAcross !== false
   const index = new Map<number, number>()
   const lons: number[] = []
   const lats: number[] = []
@@ -210,6 +213,7 @@ export function buildRailGraph(lines: LngLat[][]): RailGraph {
     if (best >= 0) addLink(id, best, bestD)
   }
 
+  if (stepAcross) {
   // A fast line and the slow line beside it often never share a node. The
   // only other join can be a flyover or the tube corridor, and the route
   // leaves the railway it is on. Each point steps to the nearest parallel
@@ -280,6 +284,7 @@ export function buildRailGraph(lines: LngLat[][]): RailGraph {
       }
     }
     if (best >= 0) addLink(id, best, bestD)
+  }
   }
 
   const weldFrom = lineCount

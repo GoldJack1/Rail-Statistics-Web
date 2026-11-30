@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildRailGraph, routeOnGraph } from "./passenger-rail-graph.js";
+import { ownRailRoute } from "./service-route.js";
+
+// Two tracks 9 m apart that never touch, joined by a connector at the east end only.
+const lat = 53.8;
+const apart = 0.00008;
+const west = -1.5;
+const east = -1.49;
+const lines = [
+  [[west, lat], [-1.495, lat], [east, lat]],
+  [[west, lat + apart], [-1.495, lat + apart], [east, lat + apart]],
+  [[east, lat], [east, lat + apart]],
+];
+
+function length(path) {
+  let m = 0;
+  for (let i = 1; i < path.length; i++) m += Math.hypot((path[i][1] - path[i - 1][1]) * 66000, (path[i][0] - path[i - 1][0]) * 111320);
+  return m;
+}
+
+test("by default a route steps between parallel tracks anywhere", () => {
+  const graph = buildRailGraph(lines);
+  const path = routeOnGraph(graph, { lat, lng: west }, { lat: lat + apart, lng: west });
+  assert.ok(path);
+  assert.ok(length(path) < 200, "it steps across beside the start");
+});
+
+test("with stepAcross off a route changes track only at the junction", () => {
+  const graph = buildRailGraph(lines, { stepAcross: false });
+  const path = routeOnGraph(graph, { lat, lng: west }, { lat: lat + apart, lng: west });
+  assert.ok(path);
+  assert.ok(length(path) > 1200, "it has to run east to the connector and back");
+  assert.ok(path.some(([, lng]) => lng > east - 0.0005), "it reaches the junction at the east end");
+});
+
+test("an own route is refused when a leg is missing or goes the long way round", async () => {
+  const a = [53.8, -1.5];
+  const b = [53.8, -1.49];
+  const straight = [[53.8, -1.5], [53.8, -1.495], [53.8, -1.49]];
+  assert.ok(await ownRailRoute([a, b], async () => straight));
+  assert.equal(await ownRailRoute([a, b], async () => null), null);
+  const roundAbout = [[53.8, -1.5], [53.85, -1.5], [53.85, -1.49], [53.8, -1.49]];
+  assert.equal(await ownRailRoute([a, b], async () => roundAbout), null);
+  assert.equal((await ownRailRoute([a, b, a], async (p, q) => [p, q])).length, 3);
+});

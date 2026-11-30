@@ -69,7 +69,8 @@ function densify(line) {
   }
   return pts;
 }
-function buildRailGraph(lines) {
+function buildRailGraph(lines, options = {}) {
+  const stepAcross = options.stepAcross !== false;
   const index = /* @__PURE__ */ new Map();
   const lons = [];
   const lats = [];
@@ -156,72 +157,74 @@ function buildRailGraph(lines) {
     }
     if (best >= 0) addLink(id, best, bestD);
   }
-  const head0 = new Int16Array(lons.length);
-  const head1 = new Int16Array(lons.length);
-  head0.fill(NO_HEADING);
-  head1.fill(NO_HEADING);
-  const remember = (id, h) => {
-    if (head0[id] === NO_HEADING) head0[id] = h;
-    else if (head1[id] === NO_HEADING && !sameAxis(head0[id], h)) head1[id] = h;
-  };
-  for (let i = 0; i < lineCount; i++) {
-    const h = heading(
-      { lon: lons[linkA[i]], lat: lats[linkA[i]] },
-      { lon: lons[linkB[i]], lat: lats[linkB[i]] }
-    );
-    remember(linkA[i], h);
-    remember(linkB[i], reverseHeading(h));
-  }
-  const headsOf = (id) => {
-    if (head0[id] === NO_HEADING) return [];
-    return head1[id] === NO_HEADING ? [head0[id]] : [head0[id], head1[id]];
-  };
-  const corridorBuckets = /* @__PURE__ */ new Map();
-  for (let id = 0; id < lons.length; id++) {
-    if (head0[id] === NO_HEADING) continue;
-    const key = nodeKey(Math.round(lons[id] / CORRIDOR_CELL), Math.round(lats[id] / CORRIDOR_CELL));
-    const bucket = corridorBuckets.get(key);
-    if (bucket) bucket.push(id);
-    else corridorBuckets.set(key, [id]);
-  }
-  for (let id = 0; id < lons.length; id++) {
-    const mine = headsOf(id);
-    if (mine.length === 0) continue;
-    const cx = Math.round(lons[id] / CORRIDOR_CELL);
-    const cy = Math.round(lats[id] / CORRIDOR_CELL);
-    const here = { lon: lons[id], lat: lats[id] };
-    let best = -1;
-    let bestD = CORRIDOR_M;
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
-        const ids = corridorBuckets.get(nodeKey(cx + dx, cy + dy));
-        if (!ids) continue;
-        for (const other of ids) {
-          if (other === id) continue;
-          const there = { lon: lons[other], lat: lats[other] };
-          const d = metres(here, there);
-          if (d >= bestD) continue;
-          const linkH = heading(here, there);
-          const theirs = headsOf(other);
-          let across = false;
-          for (const h1 of mine) {
-            const acrossTrack = angleBetween(h1, linkH);
-            if (acrossTrack < LATERAL_MIN || acrossTrack > HEADING_PI - LATERAL_MIN) continue;
-            for (const h2 of theirs) {
-              if (sameAxis(h1, h2)) {
-                across = true;
-                break;
+  if (stepAcross) {
+    const head0 = new Int16Array(lons.length);
+    const head1 = new Int16Array(lons.length);
+    head0.fill(NO_HEADING);
+    head1.fill(NO_HEADING);
+    const remember = (id, h) => {
+      if (head0[id] === NO_HEADING) head0[id] = h;
+      else if (head1[id] === NO_HEADING && !sameAxis(head0[id], h)) head1[id] = h;
+    };
+    for (let i = 0; i < lineCount; i++) {
+      const h = heading(
+        { lon: lons[linkA[i]], lat: lats[linkA[i]] },
+        { lon: lons[linkB[i]], lat: lats[linkB[i]] }
+      );
+      remember(linkA[i], h);
+      remember(linkB[i], reverseHeading(h));
+    }
+    const headsOf = (id) => {
+      if (head0[id] === NO_HEADING) return [];
+      return head1[id] === NO_HEADING ? [head0[id]] : [head0[id], head1[id]];
+    };
+    const corridorBuckets = /* @__PURE__ */ new Map();
+    for (let id = 0; id < lons.length; id++) {
+      if (head0[id] === NO_HEADING) continue;
+      const key = nodeKey(Math.round(lons[id] / CORRIDOR_CELL), Math.round(lats[id] / CORRIDOR_CELL));
+      const bucket = corridorBuckets.get(key);
+      if (bucket) bucket.push(id);
+      else corridorBuckets.set(key, [id]);
+    }
+    for (let id = 0; id < lons.length; id++) {
+      const mine = headsOf(id);
+      if (mine.length === 0) continue;
+      const cx = Math.round(lons[id] / CORRIDOR_CELL);
+      const cy = Math.round(lats[id] / CORRIDOR_CELL);
+      const here = { lon: lons[id], lat: lats[id] };
+      let best = -1;
+      let bestD = CORRIDOR_M;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const ids = corridorBuckets.get(nodeKey(cx + dx, cy + dy));
+          if (!ids) continue;
+          for (const other of ids) {
+            if (other === id) continue;
+            const there = { lon: lons[other], lat: lats[other] };
+            const d = metres(here, there);
+            if (d >= bestD) continue;
+            const linkH = heading(here, there);
+            const theirs = headsOf(other);
+            let across = false;
+            for (const h1 of mine) {
+              const acrossTrack = angleBetween(h1, linkH);
+              if (acrossTrack < LATERAL_MIN || acrossTrack > HEADING_PI - LATERAL_MIN) continue;
+              for (const h2 of theirs) {
+                if (sameAxis(h1, h2)) {
+                  across = true;
+                  break;
+                }
               }
+              if (across) break;
             }
-            if (across) break;
+            if (!across) continue;
+            best = other;
+            bestD = d;
           }
-          if (!across) continue;
-          best = other;
-          bestD = d;
         }
       }
+      if (best >= 0) addLink(id, best, bestD);
     }
-    if (best >= 0) addLink(id, best, bestD);
   }
   const weldFrom = lineCount;
   const links = linkA.length;

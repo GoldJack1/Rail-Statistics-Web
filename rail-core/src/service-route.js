@@ -741,12 +741,38 @@ export async function routeWithTrackOverrides(points, options = {}, external = e
   return usedGraph ? joinLegs(legs) : null;
 }
 
+const OWN_LEG_SLACK = 1.8;
+
+/**
+ * The line through every point on our own rail geometry, changing track only at junctions. Every leg
+ * must be found and sensible, or the whole answer is null and the public router is asked instead.
+ * Off unless OWN_RAIL_ROUTING is set, so it can be tried on one install first.
+ */
+export async function ownRailRoute(points, onGraph = routeLegOnGraph) {
+  const legs = [];
+  for (let i = 1; i < points.length; i++) {
+    const leg = await onGraph(points[i - 1], points[i]);
+    if (!leg || leg.length < 2) return null;
+    let along = 0;
+    for (let k = 1; k < leg.length; k++) along += metresBetween(leg[k - 1], leg[k]);
+    const direct = metresBetween(points[i - 1], points[i]);
+    // A route far longer than the way between its ends has gone round, not along.
+    if (along > direct * OWN_LEG_SLACK + 300) return null;
+    legs.push(leg);
+  }
+  return joinLegs(legs);
+}
+
 /**
  * One rail route through every point, on the left-hand line, using hand-edited track where a leg
  * runs beside it. A miss is null. See externalRailRoute for the public router.
  */
 export async function requestRailRoute(points, options = {}) {
   if (points.length < 2) return null;
+  if (/^(1|true|yes)$/i.test(String(process.env.OWN_RAIL_ROUTING || "").trim())) {
+    const own = await ownRailRoute(points).catch(() => null);
+    if (own) return own;
+  }
   const patched = await routeWithTrackOverrides(points, options).catch((error) => {
     console.warn("track override route", error instanceof Error ? error.message : error);
     return null;
