@@ -20,6 +20,8 @@ export type TrackLine = {
   isNew?: boolean
 }
 
+export type TrackTool = 'move' | 'add' | 'remove'
+
 export type TrackBounds = { west: number; south: number; east: number; north: number }
 
 export const TRACK_MIN_ZOOM = 13
@@ -39,6 +41,7 @@ export function useTrackEditor() {
   const [message, setMessage] = useState('')
   const [drawing, setDrawing] = useState(false)
   const [draft, setDraft] = useState<TrackPoint[]>([])
+  const [tool, setTool] = useState<TrackTool>('move')
   const sequence = useRef(0)
   const unsaved = useRef<Record<string, TrackLine>>({})
   const lastBounds = useRef<TrackBounds | null>(null)
@@ -105,8 +108,14 @@ export function useTrackEditor() {
     })
   }, [])
 
+  const selectLine = useCallback((id: string | null) => {
+    setSelectedId(id)
+    setTool('move')
+  }, [])
+
   const startDraw = useCallback(() => {
     setSelectedId(null)
+    setTool('move')
     setDraft([])
     setDrawing(true)
     setMessage('')
@@ -122,6 +131,14 @@ export function useTrackEditor() {
   }, [])
 
   const undoDraftPoint = useCallback(() => setDraft((list) => list.slice(0, -1)), [])
+
+  const moveDraftPoint = useCallback((index: number, point: TrackPoint) => {
+    setDraft((list) => list.map((item, i) => (i === index ? point : item)))
+  }, [])
+
+  const removeDraftPoint = useCallback((index: number) => {
+    setDraft((list) => list.filter((_, i) => i !== index))
+  }, [])
 
   const finishDraw = useCallback(() => {
     if (draft.length < 2) return
@@ -231,7 +248,9 @@ export function useTrackEditor() {
     lines: Object.values(lines),
     selected: selectedId ? lines[selectedId] ?? null : null,
     selectedId,
-    setSelectedId,
+    setSelectedId: selectLine,
+    tool,
+    setTool,
     loading,
     saving,
     message,
@@ -244,6 +263,8 @@ export function useTrackEditor() {
     cancelDraw,
     addDraftPoint,
     undoDraftPoint,
+    moveDraftPoint,
+    removeDraftPoint,
     finishDraw,
     discard,
     saveSelected,

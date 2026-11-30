@@ -26,7 +26,7 @@ import { isValidStationCoordinate } from '../../utils/stationCoordinates'
 import { LIGHTRAIL_COLLECTION_ID } from '../../utils/lightRailStationFields'
 import { isStationVisibleInTimelineStep, type SuperTramTimelineCutoff } from '../../utils/superTramTimeline'
 import { STATIONS_MAP_EMPTY_CENTER, STATIONS_MAP_FIT_MAX_ZOOM, STATIONS_MAP_SINGLE_STATION_ZOOM } from '../../utils/mapsFitBounds'
-import { snapToTracks } from '../../utils/trackSnap'
+import { snapToTracks, snapWithin, metresPerPixel } from '../../utils/trackSnap'
 import { ensureOrmSmoothProtocol } from '../../utils/ormSmoothTiles'
 import {
   canonicalTracksBasemap,
@@ -39,7 +39,7 @@ import {
 } from '../../utils/tracksDarkStyle'
 import type { EditorPlatform } from '../../hooks/useStationPlatformEditor'
 import type { LiveMarker, MarkerBounds } from '../../hooks/useLiveMarkers'
-import type { TrackLine, TrackPoint } from '../../hooks/useTrackEditor'
+import type { TrackLine, TrackPoint, TrackTool } from '../../hooks/useTrackEditor'
 type LatLng = [number, number]
 import type { Station } from '../../types'
 import { MapAddStationContextMenu, type MapAddStationContextMenuState } from './MapAddStationContextMenu'
@@ -141,6 +141,9 @@ interface StationsTracksMapProps {
   onTrackSelect?: (id: string | null) => void
   onTrackPoints?: (id: string, points: TrackPoint[]) => void
   trackDrawActive?: boolean
+  trackTool?: TrackTool
+  onTrackDraftMove?: (index: number, point: TrackPoint) => void
+  onTrackDraftRemove?: (index: number) => void
   trackDraft?: TrackPoint[]
   onTrackDrawPoint?: (lat: number, lng: number) => void
   /** Admin: drawing the line across the tracks for the selected marker. */
@@ -193,6 +196,9 @@ export default function StationsTracksMap({
   onTrackSelect,
   onTrackPoints,
   trackDrawActive = false,
+  trackTool = 'move',
+  onTrackDraftMove,
+  onTrackDraftRemove,
   trackDraft = NO_TRACK_DRAFT,
   onTrackDrawPoint,
   gateDrawActive = false,
@@ -216,7 +222,7 @@ export default function StationsTracksMap({
   const dataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const userCameraRef = useRef(false)
   const fitKeyRef = useRef('')
-  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, onTrackSelect, onTrackPoints, trackDrawActive, onTrackDrawPoint })
+  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, onTrackSelect, onTrackPoints, trackDrawActive, onTrackDrawPoint, trackTool, selectedTrackId })
   const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map())
   const platformMoveRef = useRef(onPlatformMove)
   const stationMoveRef = useRef(onStationMove)
@@ -236,7 +242,7 @@ export default function StationsTracksMap({
   const viewTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, onTrackSelect, onTrackPoints, trackDrawActive, onTrackDrawPoint }
+    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, onTrackSelect, onTrackPoints, trackDrawActive, onTrackDrawPoint, trackTool, selectedTrackId }
     platformMoveRef.current = onPlatformMove
     stationMoveRef.current = onStationMove
   })
@@ -412,6 +418,19 @@ export default function StationsTracksMap({
           current.onTrackDrawPoint?.(snapped?.lat ?? event.lngLat.lat, snapped?.lng ?? event.lngLat.lng)
           return
         }
+        // With the Add point tool a click on the selected line puts a point there.
+        if (current.trackTool === 'add' && current.selectedTrackId) {
+          const own = trackLinesRef.current.find((line) => line.id === current.selectedTrackId)
+          if (own) {
+            const tolM = 24 * metresPerPixel(event.lngLat.lat, instance.getZoom())
+            const hitOwn = snapWithin({ lat: event.lngLat.lat, lng: event.lngLat.lng }, [own], tolM)
+            if (hitOwn && hitOwn.kind === 'edge') {
+              current.onTrackPoints?.(own.id, [...own.points.slice(0, hitOwn.index + 1), [hitOwn.lat, hitOwn.lng], ...own.points.slice(hitOwn.index + 1)])
+            }
+          }
+          return
+        }
+        if (current.trackTool === 'remove' && current.selectedTrackId) return
         const hit = instance.getLayer('track-hit')
           ? instance.queryRenderedFeatures(event.point, { layers: ['track-hit'] })[0]
           : undefined
@@ -479,7 +498,7 @@ export default function StationsTracksMap({
         }
         if (!instance.getLayer('track-hit')) return
         const onLine = instance.queryRenderedFeatures(event.point, { layers: ['track-hit'] }).length > 0
-        instance.getCanvas().style.cursor = handlers.current.trackDrawActive ? 'crosshair' : onLine ? 'pointer' : ''
+        instance.getCanvas().style.cursor = handlers.current.trackDrawActive || handlers.current.trackTool === 'add' ? 'crosshair' : onLine ? 'pointer' : ''
         return
       }
       const markersMode = handlers.current.viewMode === 'markers'
@@ -656,12 +675,28 @@ export default function StationsTracksMap({
     handles.forEach((handle) => handle.remove())
     trackHandlesRef.current = []
     if (!instance || viewMode !== 'track' || !trackDrawActive) return
-    trackHandlesRef.current = trackDraft.map(([lat, lng]) => {
+    trackHandlesRef.current = trackDraft.map(([lat, lng], index) => {
       const element = document.createElement('div')
       element.className = 'track-vertex'
-      return new maplibregl.Marker({ element }).setLngLat([lng, lat]).addTo(instance)
+      const handle = new maplibregl.Marker({ element, draggable: true }).setLngLat([lng, lat]).addTo(instance)
+      const report = () => {
+        const dropped = handle.getLngLat()
+        const snapped = shiftDownRef.current
+          ? null
+          : snapToTracks({ lat: dropped.lat, lng: dropped.lng }, trackLinesRef.current, instance.getZoom())
+        const at = snapped ?? { lat: dropped.lat, lng: dropped.lng }
+        if (snapped) handle.setLngLat([snapped.lng, snapped.lat])
+        onTrackDraftMove?.(index, [at.lat, at.lng])
+      }
+      handle.on('drag', report)
+      handle.on('dragend', report)
+      element.addEventListener('contextmenu', (event) => {
+        event.preventDefault()
+        onTrackDraftRemove?.(index)
+      })
+      return handle
     })
-  }, [map, viewMode, trackDrawActive, trackDraft])
+  }, [map, viewMode, trackDrawActive, trackDraft, onTrackDraftMove, onTrackDraftRemove])
 
   // The selected line's points are handles, and the small dots between them add a point.
   const selectedTrack = trackLines.find((line) => line.id === selectedTrackId) ?? null
@@ -708,17 +743,35 @@ export default function StationsTracksMap({
       }
       handle.on('drag', report)
       handle.on('dragend', report)
-      element.addEventListener('contextmenu', (event) => {
-        event.preventDefault()
+      let dragged = false
+      handle.on('dragstart', () => {
+        dragged = true
+      })
+      const removeThis = () => {
         const current = selectedPointsRef.current ?? selectedPoints
         if (current.length <= 2) return
         emit(current.filter((_, i) => i !== index))
+      }
+      element.addEventListener('contextmenu', (event) => {
+        event.preventDefault()
+        removeThis()
+      })
+      // With the Remove point tool a click on a point removes it. A drag does not.
+      element.addEventListener('click', (event) => {
+        event.stopPropagation()
+        if (dragged) {
+          dragged = false
+          return
+        }
+        if (handlers.current.trackTool === 'remove') removeThis()
       })
       markers.push(handle)
       if (index < selectedPoints.length - 1) {
         const mid = document.createElement('div')
         mid.className = 'track-mid'
         mid.title = 'Click to add a point here'
+        mid.addEventListener('mousedown', (event) => event.stopPropagation())
+        mid.addEventListener('touchstart', (event) => event.stopPropagation(), { passive: true })
         const next = selectedPoints[index + 1]
         const middle = new maplibregl.Marker({ element: mid }).setLngLat([(point[1] + next[1]) / 2, (point[0] + next[0]) / 2]).addTo(instance)
         mid.addEventListener('click', (event) => {

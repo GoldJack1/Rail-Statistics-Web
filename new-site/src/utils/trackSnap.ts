@@ -20,7 +20,7 @@ export function snapToTracks(
   lines: SnapLine[],
   zoom: number,
   excludeId: string | null = null,
-  tolerancePx = 14,
+  tolerancePx = 22,
 ): Snapped | null {
   return snapWithin(at, lines, tolerancePx * metresPerPixel(at.lat, zoom), excludeId)
 }

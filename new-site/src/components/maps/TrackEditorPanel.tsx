@@ -1,7 +1,7 @@
 'use client'
 
 import { TXTINPWideButton } from '../textInputs'
-import type { TrackLine } from '@/hooks/useTrackEditor'
+import type { TrackLine, TrackTool } from '@/hooks/useTrackEditor'
 import './StationPlatformEditor.css'
 
 const SOURCE_LABEL: Record<TrackLine['source'], string> = {
@@ -20,6 +20,8 @@ export default function TrackEditorPanel({
   drawing,
   draftCount,
   selected,
+  tool,
+  onTool,
   onDraw,
   onFinishDraw,
   onUndoDraw,
@@ -38,6 +40,8 @@ export default function TrackEditorPanel({
   drawing: boolean
   draftCount: number
   selected: TrackLine | null
+  tool: TrackTool
+  onTool: (tool: TrackTool) => void
   onDraw: () => void
   onFinishDraw: () => void
   onUndoDraw: () => void
@@ -88,8 +92,17 @@ export default function TrackEditorPanel({
               maxLength={80}
             />
           ) : null}
+          <div className="lm-seg lm-seg--small" role="group" aria-label="Edit tool">
+            <button type="button" aria-pressed={tool === 'move'} onClick={() => onTool('move')}>Move</button>
+            <button type="button" aria-pressed={tool === 'add'} onClick={() => onTool('add')}>Add point</button>
+            <button type="button" aria-pressed={tool === 'remove'} onClick={() => onTool('remove')}>Remove point</button>
+          </div>
           <span className="lm-muted">
-            Drag a point to move it, and it snaps to nearby track (hold Shift to move freely). Click a small dot to add a point. Right-click a point to remove it.
+            {tool === 'add'
+              ? 'Click on the line to add a point there.'
+              : tool === 'remove'
+                ? 'Click a point to remove it.'
+                : 'Drag a point to move it. It snaps to nearby track, and Shift moves it freely. The small dots add a point.'}
           </span>
           <div className="lm-actions">
             <button type="button" className="lm-btn lm-btn--primary" onClick={onSave} disabled={saving || !selected.changed}>
