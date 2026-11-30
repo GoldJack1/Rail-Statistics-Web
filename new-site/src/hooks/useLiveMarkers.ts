@@ -189,5 +189,6 @@ export function useLiveMarkers() {
     discard,
     saveSelected,
     removeSelected,
+    refresh,
   }
 }

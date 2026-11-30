@@ -38,6 +38,7 @@ import {
 } from '../../utils/tracksDarkStyle'
 import type { EditorPlatform } from '../../hooks/useStationPlatformEditor'
 import type { LiveMarker, MarkerBounds } from '../../hooks/useLiveMarkers'
+import type { JunctionProposal, LatLng } from '../../hooks/useJunctionDetect'
 import type { Station } from '../../types'
 import { MapAddStationContextMenu, type MapAddStationContextMenuState } from './MapAddStationContextMenu'
 import { MapSelectedCardDock } from './MapSelectedCardDock'
@@ -54,6 +55,8 @@ const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: 
 const NO_KEYS: ReadonlySet<string> = new Set<string>()
 const NO_PLATFORMS: EditorPlatform[] = []
 const NO_MARKERS: LiveMarker[] = []
+const NO_VERTICES: LatLng[] = []
+const NO_PROPOSALS: JunctionProposal[] = []
 
 function storedBasemap(): TracksBasemap {
   try {
@@ -129,6 +132,14 @@ interface StationsTracksMapProps {
   addMarkerMode?: boolean
   onAddMarkerAt?: (lat: number, lng: number) => void
   onAddMarkerModeChange?: (on: boolean) => void
+  /** Admin: outline an area to find junctions in. */
+  drawActive?: boolean
+  drawVertices?: LatLng[]
+  onDrawVertex?: (lat: number, lng: number) => void
+  onDrawFinish?: () => void
+  onDrawCancel?: () => void
+  proposals?: JunctionProposal[]
+  onProposalToggle?: (id: number) => void
 }
 
 /**
@@ -168,6 +179,13 @@ export default function StationsTracksMap({
   addMarkerMode = false,
   onAddMarkerAt,
   onAddMarkerModeChange,
+  drawActive = false,
+  drawVertices = NO_VERTICES,
+  onDrawVertex,
+  onDrawFinish,
+  onDrawCancel,
+  proposals = NO_PROPOSALS,
+  onProposalToggle,
 }: StationsTracksMapProps) {
   const stageRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -184,18 +202,21 @@ export default function StationsTracksMap({
   const dataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const userCameraRef = useRef(false)
   const fitKeyRef = useRef('')
-  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange })
+  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, drawActive, drawVertices, onDrawVertex, onDrawFinish, onProposalToggle })
   const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map())
   const platformMoveRef = useRef(onPlatformMove)
   const stationMoveRef = useRef(onStationMove)
   const stationMarkerRef = useRef<maplibregl.Marker | null>(null)
   const liveMarkerRef = useRef<maplibregl.Marker | null>(null)
   const liveDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
+  const drawDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
+  const drawPointsRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
+  const proposalDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const viewModeRef = useRef(viewMode)
   const viewTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange }
+    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, drawActive, drawVertices, onDrawVertex, onDrawFinish, onProposalToggle }
     platformMoveRef.current = onPlatformMove
     stationMoveRef.current = onStationMove
   })
@@ -315,13 +336,35 @@ export default function StationsTracksMap({
         },
       })
     }
+    const addDrawLayers = () => {
+      if (instance.getSource('draw-area')) return
+      instance.addSource('draw-area', { type: 'geojson', data: drawDataRef.current })
+      instance.addSource('draw-points', { type: 'geojson', data: drawPointsRef.current })
+      instance.addSource('proposals', { type: 'geojson', data: proposalDataRef.current })
+      instance.addLayer({ id: 'draw-fill', type: 'fill', source: 'draw-area', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#4dabf7', 'fill-opacity': 0.15 } })
+      instance.addLayer({ id: 'draw-line', type: 'line', source: 'draw-area', paint: { 'line-color': '#4dabf7', 'line-width': 2, 'line-dasharray': [2, 2] } })
+      instance.addLayer({ id: 'draw-points', type: 'circle', source: 'draw-points', paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-stroke-width': 2, 'circle-stroke-color': '#1c7ed6' } })
+      instance.addLayer({
+        id: 'proposal-dots',
+        type: 'circle',
+        source: 'proposals',
+        paint: {
+          'circle-radius': 9,
+          'circle-color': ['case', ['get', 'checked'], '#2f9e44', '#adb5bd'],
+          'circle-stroke-width': ['case', ['get', 'existing'], 3, 2],
+          'circle-stroke-color': ['case', ['get', 'existing'], '#ffd43b', '#ffffff'],
+        },
+      })
+    }
     instance.on('style.load', () => {
       addLayers()
       addLiveLayers()
+      addDrawLayers()
     })
     if (instance.isStyleLoaded()) {
       addLayers()
       addLiveLayers()
+      addDrawLayers()
     }
 
     instance.on('click', (event) => {
@@ -330,6 +373,25 @@ export default function StationsTracksMap({
         if (current.addMarkerMode && current.onAddMarkerAt) {
           current.onAddMarkerAt(event.lngLat.lat, event.lngLat.lng)
           current.onAddMarkerModeChange?.(false)
+          return
+        }
+        if (current.drawActive) {
+          const first = current.drawVertices[0]
+          if (first && current.drawVertices.length >= 3) {
+            const at = instance.project([first[1], first[0]])
+            if (Math.hypot(at.x - event.point.x, at.y - event.point.y) <= 12) {
+              current.onDrawFinish?.()
+              return
+            }
+          }
+          current.onDrawVertex?.(event.lngLat.lat, event.lngLat.lng)
+          return
+        }
+        const proposal = instance.getLayer('proposal-dots')
+          ? instance.queryRenderedFeatures(event.point, { layers: ['proposal-dots'] })[0]
+          : undefined
+        if (proposal) {
+          current.onProposalToggle?.(Number(proposal.properties?.id))
           return
         }
         const live = instance.getLayer('live-hit')
@@ -370,7 +432,7 @@ export default function StationsTracksMap({
       const layer = markersMode ? 'live-hit' : 'stations-hit'
       if (!instance.getLayer(layer)) return
       const over = instance.queryRenderedFeatures(event.point, { layers: [layer] }).length > 0
-      instance.getCanvas().style.cursor = (markersMode ? handlers.current.addMarkerMode : handlers.current.addStationMode) ? 'crosshair' : over ? 'pointer' : ''
+      instance.getCanvas().style.cursor = (markersMode ? handlers.current.addMarkerMode || handlers.current.drawActive : handlers.current.addStationMode) ? 'crosshair' : over ? 'pointer' : ''
     })
     instance.on('moveend', (event) => {
       if (handlers.current.viewMode === 'markers') {
@@ -481,6 +543,49 @@ export default function StationsTracksMap({
       }) as GeoJSON.FeatureCollection,
     [liveMarkers, selectedMarkerId],
   )
+  useEffect(() => {
+    const ring = drawVertices.map(([lat, lng]) => [lng, lat])
+    const shape: GeoJSON.Feature[] =
+      ring.length >= 3
+        ? [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]]] } }]
+        : ring.length === 2
+          ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } }]
+          : []
+    drawDataRef.current = { type: 'FeatureCollection', features: shape }
+    drawPointsRef.current = {
+      type: 'FeatureCollection',
+      features: ring.map((coordinates) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates } })),
+    }
+    ;(mapRef.current?.getSource('draw-area') as GeoJSONSource | undefined)?.setData(drawDataRef.current)
+    ;(mapRef.current?.getSource('draw-points') as GeoJSONSource | undefined)?.setData(drawPointsRef.current)
+  }, [drawVertices, map])
+
+  useEffect(() => {
+    proposalDataRef.current = {
+      type: 'FeatureCollection',
+      features: proposals.map((item) => ({
+        type: 'Feature',
+        properties: { id: item.id, checked: item.checked, existing: Boolean(item.existing) },
+        geometry: { type: 'Point', coordinates: [item.lng, item.lat] },
+      })),
+    }
+    ;(mapRef.current?.getSource('proposals') as GeoJSONSource | undefined)?.setData(proposalDataRef.current)
+  }, [proposals, map])
+
+  useEffect(() => {
+    const instance = mapRef.current
+    if (!instance || !drawActive) return
+    instance.doubleClickZoom.disable()
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onDrawCancel?.()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      instance.doubleClickZoom.enable()
+    }
+  }, [map, drawActive, onDrawCancel])
+
   useEffect(() => {
     liveDataRef.current = liveCollection
     const source = mapRef.current?.getSource('live-markers') as GeoJSONSource | undefined

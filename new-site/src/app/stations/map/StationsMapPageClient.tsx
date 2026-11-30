@@ -36,6 +36,7 @@ import { useIsStationEditor } from '@/hooks/useIsStationEditor'
 import { useStationPlatformEditor, type PlatformEditorStation } from '@/hooks/useStationPlatformEditor'
 import StationPlatformEditorPanel from '@/components/maps/StationPlatformEditorPanel'
 import LiveMarkersPanel, { type AdminMapView } from '@/components/maps/LiveMarkersPanel'
+import { useJunctionDetect } from '@/hooks/useJunctionDetect'
 import { useResizableSidebar } from '@/hooks/useResizableSidebar'
 import { useLiveMarkers, type LiveMarkerKind } from '@/hooks/useLiveMarkers'
 import { useStationAdminSidebarSections } from '@/hooks/useStationAdminSidebarSections'
@@ -105,6 +106,7 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const [requestedAdminView, setAdminView] = useState<AdminMapView>('stations')
   const [addMarkerMode, setAddMarkerMode] = useState(false)
   const liveMarkers = useLiveMarkers()
+  const junctionDetect = useJunctionDetect(liveMarkers.refresh)
   const [markerKinds, setMarkerKinds] = useState<Record<LiveMarkerKind, boolean>>({ station: true, junction: true, signal: true, other: true })
   const markerKindCounts = useMemo(() => {
     const counts: Record<LiveMarkerKind, number> = { station: 0, junction: 0, signal: 0, other: 0 }
@@ -605,6 +607,25 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                   onSave={liveMarkers.saveSelected}
                   onRemove={liveMarkers.removeSelected}
                   onDiscard={liveMarkers.discard}
+                  detect={{
+                    drawing: junctionDetect.drawing,
+                    vertexCount: junctionDetect.vertices.length,
+                    proposals: junctionDetect.proposals,
+                    detecting: junctionDetect.detecting,
+                    saving: junctionDetect.saving,
+                    message: junctionDetect.message,
+                    reviewed: junctionDetect.reviewed,
+                    onStart: () => {
+                      setAddMarkerMode(false)
+                      junctionDetect.start()
+                    },
+                    onCancel: junctionDetect.cancel,
+                    onUndo: junctionDetect.undoVertex,
+                    onFinish: () => void junctionDetect.detect(junctionDetect.vertices),
+                    onToggle: junctionDetect.toggle,
+                    onSetAll: junctionDetect.setAll,
+                    onSave: (prefix) => void junctionDetect.saveChecked(prefix),
+                  }}
                 />
               ) : null}
               {adminView === 'stations' && platformStation ? (
@@ -705,6 +726,13 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 onMarkerMove={(id, at) => liveMarkers.edit(id, at)}
                 onViewportChange={liveMarkers.load}
                 addMarkerMode={addMarkerMode}
+                drawActive={junctionDetect.drawing}
+                drawVertices={junctionDetect.vertices}
+                onDrawVertex={junctionDetect.addVertex}
+                onDrawFinish={() => void junctionDetect.detect(junctionDetect.vertices)}
+                onDrawCancel={junctionDetect.cancel}
+                proposals={junctionDetect.proposals}
+                onProposalToggle={junctionDetect.toggle}
                 onAddMarkerAt={liveMarkers.add}
                 onAddMarkerModeChange={setAddMarkerMode}
                 stationPin={platformStation ? (stationMove ?? { lat: platformStation.latitude, lng: platformStation.longitude }) : null}

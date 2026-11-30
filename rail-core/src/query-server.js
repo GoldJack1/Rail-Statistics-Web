@@ -24,6 +24,7 @@ import { ensurePassengerRail, passengerRailRevision, routePassengerJourney } fro
 import { platformCoords } from "./quai-platforms.js";
 import { readPlatformRules, savePlatformFixes } from "./platform-rules.js";
 import { listMarkers, overrideGrid, overridesForSite, saveMarkers } from "./marker-overrides.js";
+import { detectJunctions, loadRailLines } from "./junction-detect.js";
 import { serviceRoute } from "./service-route.js";
 import { serveDrawing } from "./drawings-route.js";
 import { drawingsForTrain } from "./drawings-index.js";
@@ -1506,6 +1507,23 @@ const server = createServer(async (req, res) => {
         return;
       }
       json(res, 200, { markers: listMarkers(catalog, { west, south, east, north }) }, { "cache-control": "no-store" });
+      return;
+    }
+    if (url.pathname === "/api/admin/markers/detect" && req.method === "POST") {
+      // Reads the rail geometry and the marker list. Writes nothing.
+      const body = await readJson(req, 64_000);
+      const polygon = Array.isArray(body?.polygon) ? body.polygon : [];
+      const lats = polygon.map((point) => Number(point?.[0])).filter(Number.isFinite);
+      const lngs = polygon.map((point) => Number(point?.[1])).filter(Number.isFinite);
+      const markers = lats.length
+        ? listMarkers(catalog, { west: Math.min(...lngs), south: Math.min(...lats), east: Math.max(...lngs), north: Math.max(...lats), limit: 4000 })
+        : [];
+      const found = detectJunctions(loadRailLines(), polygon, markers);
+      if (found.error) {
+        json(res, 400, { error: found.error }, { "cache-control": "no-store" });
+        return;
+      }
+      json(res, 200, found, { "cache-control": "no-store" });
       return;
     }
     if (url.pathname === "/api/admin/markers" && req.method === "POST") {
