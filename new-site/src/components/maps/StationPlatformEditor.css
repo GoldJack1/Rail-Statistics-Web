@@ -170,3 +170,150 @@
   box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5);
   cursor: grab;
 }
+
+/* Live data markers panel: small, quiet controls. */
+.lm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.lm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.lm-inline {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.lm-muted {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.lm-unsaved {
+  color: #ffd43b;
+}
+
+.lm-title {
+  font-size: 14px;
+}
+
+.lm-coords {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.lm-seg {
+  display: flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 999px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+}
+
+.lm-seg button {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lm-seg--small button {
+  padding: 4px 4px;
+  font-size: 12px;
+}
+
+.lm-seg button[aria-pressed='true'] {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--border-color);
+}
+
+.lm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.45;
+}
+
+.lm-chip[aria-pressed='true'] {
+  opacity: 1;
+  background: var(--bg-primary);
+}
+
+.lm-chip__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.lm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--bg-primary);
+}
+
+.lm-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.lm-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lm-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.lm-btn--on {
+  border-color: var(--accent-base);
+}
+
+.lm-btn--primary {
+  flex: 1;
+  background: var(--accent-base);
+  border-color: var(--accent-base);
+  color: #fff;
+  font-weight: 600;
+}

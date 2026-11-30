@@ -1,7 +1,5 @@
 'use client'
 
-import { Check } from '@phosphor-icons/react'
-import { BUTWideButton } from '../buttons'
 import { TXTINPWideButton } from '../textInputs'
 import SidebarDropdownSection from '../misc/SidebarDropdownSection/SidebarDropdownSection'
 import type { LiveMarker, LiveMarkerKind } from '@/hooks/useLiveMarkers'
@@ -69,66 +67,58 @@ export default function LiveMarkersPanel({
   }
 }) {
 
+  const sourceLabel =
+    selected?.source === 'imported' ? 'Imported' : selected?.source === 'override' ? 'Moved' : 'Hand-placed'
+  const canDraw = !(selected?.source === 'custom' && !(selected.isNew && Boolean(selected.tiploc)))
+
   return (
     <SidebarDropdownSection title="Admin map view" expanded onExpandedChange={() => {}}>
-      <div className="station-platform-editor__panel">
-        <span className="station-platform-editor__actions">
-          <BUTWideButton type="button" width="fill" pressed={view === 'stations'} onClick={() => onViewChange('stations')}>
-            Stations
-          </BUTWideButton>
-          <BUTWideButton type="button" width="fill" pressed={view === 'markers'} onClick={() => onViewChange('markers')}>
-            Live data markers
-          </BUTWideButton>
-        </span>
+      <div className="lm">
+        <div className="lm-seg" role="group" aria-label="Map view">
+          <button type="button" aria-pressed={view === 'stations'} onClick={() => onViewChange('stations')}>Stations</button>
+          <button type="button" aria-pressed={view === 'markers'} onClick={() => onViewChange('markers')}>Live data markers</button>
+        </div>
+
         {view === 'markers' ? (
           <>
-            <span className="station-platform-editor__hint">
-              {loading ? 'Loading markers…' : `${count} markers in view. Imported points are overlaid, never overwritten, so the daily import keeps running as normal.`}
-            </span>
-            <div className="stations-date-opened-checklist" role="group" aria-label="Marker types to show">
+            <div className="lm-row">
+              <span className="lm-muted">{loading ? 'Loading…' : `${count} in view`}</span>
+              <button
+                type="button"
+                className={addMode ? 'lm-btn lm-btn--on' : 'lm-btn'}
+                aria-pressed={addMode}
+                onClick={() => onAddModeChange(!addMode)}
+              >
+                {addMode ? 'Click the map… (Esc)' : '+ Add marker'}
+              </button>
+            </div>
+
+            <div className="lm-chips" role="group" aria-label="Marker types to show">
               {KINDS.map((kind) => (
-                <label key={kind.id} className="stations-date-opened-checklist__item">
-                  <span className="stations-date-opened-checklist__control">
-                    <input type="checkbox" checked={kinds[kind.id]} onChange={() => onToggleKind(kind.id)} />
-                    <span className="stations-date-opened-checklist__box" aria-hidden>
-                      <Check className="stations-date-opened-checklist__check" size={12} weight="bold" />
-                    </span>
-                  </span>
-                  <span className="live-marker-kind">
-                    <span className="live-marker-kind__dot" style={{ backgroundColor: KIND_COLOURS[kind.id] }} aria-hidden />
-                    {kind.label}s ({kindCounts[kind.id]})
-                  </span>
-                </label>
+                <button
+                  key={kind.id}
+                  type="button"
+                  className="lm-chip"
+                  aria-pressed={kinds[kind.id]}
+                  onClick={() => onToggleKind(kind.id)}
+                >
+                  <span className="lm-chip__dot" style={{ backgroundColor: KIND_COLOURS[kind.id] }} aria-hidden />
+                  {kind.label}s
+                  <span className="lm-muted">{kindCounts[kind.id]}</span>
+                </button>
               ))}
             </div>
-            <BUTWideButton type="button" width="fill" pressed={addMode} onClick={() => onAddModeChange(!addMode)}>
-              {addMode ? 'Click the map to place… (Esc)' : 'Add marker'}
-            </BUTWideButton>
+
             {selected ? (
-              <div className="station-platform-editor__station">
-                <strong>{selected.isNew ? 'New marker' : selected.id}</strong>
-                <span className="station-platform-editor__hint">
-                  {selected.source === 'imported' ? 'Imported position' : selected.source === 'override' ? 'Moved from the imported position' : 'Hand-placed'}
-                  {' · drag the highlighted marker to move it'}
-                </span>
-                <div className={selected.changed ? 'live-marker-savebar live-marker-savebar--changed' : 'live-marker-savebar'}>
-                  <span className="station-platform-editor__hint">
-                    {selected.changed ? 'Unsaved changes. Press Save to keep them.' : 'No changes yet.'}
+              <div className="lm-card">
+                <div className="lm-row">
+                  <strong className="lm-title">{selected.isNew ? 'New marker' : selected.id}</strong>
+                  <span className="lm-muted">
+                    {sourceLabel}
+                    {selected.changed ? <span className="lm-unsaved"> · unsaved</span> : null}
                   </span>
-                <span className="station-platform-editor__actions">
-                  <BUTWideButton type="button" width="fill" onClick={onSave} disabled={saving || !selected.changed}>
-                    {saving ? 'Saving…' : 'Save'}
-                  </BUTWideButton>
-                  {selected.source === 'imported' && !selected.isNew ? null : (
-                    <BUTWideButton type="button" width="fill" onClick={onRemove} disabled={saving}>
-                      {selected.isNew ? 'Discard' : selected.source === 'custom' ? 'Delete' : 'Revert'}
-                    </BUTWideButton>
-                  )}
-                  {selected.changed && !selected.isNew ? (
-                    <BUTWideButton type="button" width="fill" onClick={() => onDiscard(selected.id)}>Undo</BUTWideButton>
-                  ) : null}
-                </span>
                 </div>
+
                 {selected.isNew ? (
                   <TXTINPWideButton
                     value={selected.tiploc ?? ''}
@@ -146,45 +136,61 @@ export default function LiveMarkersPanel({
                   ariaLabel="Marker name"
                   maxLength={80}
                 />
-                <span className="station-platform-editor__actions">
+
+                <div className="lm-seg lm-seg--small" role="group" aria-label="Marker type">
                   {KINDS.map((kind) => (
-                    <BUTWideButton
+                    <button
                       key={kind.id}
                       type="button"
-                      width="fill"
-                      pressed={selected.kind === kind.id}
+                      aria-pressed={selected.kind === kind.id}
                       onClick={() => onEdit(selected.id, { kind: kind.id })}
                     >
                       {kind.label}
-                    </BUTWideButton>
+                    </button>
                   ))}
-                </span>
-                <code>{selected.lat.toFixed(6)}, {selected.lng.toFixed(6)}</code>
-                <strong>Line across the tracks</strong>
-                <span className="station-platform-editor__hint">
-                  {gate.drawing
-                    ? gate.waitingForSecond
-                      ? 'Click the other side of the tracks to finish the line. Esc cancels.'
-                      : 'Click one side of the tracks to start the line. Esc cancels.'
-                    : selected.gate
-                      ? 'Set. On a service map this marker is drawn where the route crosses the line, so it sits on the track the train takes.'
-                      : 'Draw a line across the tracks and the marker is drawn where each route crosses it, on the track the train takes.'}
-                </span>
-                <span className="station-platform-editor__actions">
+                </div>
+
+                <div className="lm-row">
+                  <code className="lm-coords">{selected.lat.toFixed(6)}, {selected.lng.toFixed(6)}</code>
+                </div>
+
+                <div className="lm-row">
+                  <span>Line across tracks</span>
                   {gate.drawing ? (
-                    <BUTWideButton type="button" width="fill" onClick={gate.onCancel}>Cancel line</BUTWideButton>
+                    <button type="button" className="lm-btn" onClick={gate.onCancel}>Cancel</button>
                   ) : (
-                    <BUTWideButton type="button" width="fill" onClick={gate.onDraw} disabled={selected.source === 'custom' && !(selected.isNew && Boolean(selected.tiploc))}>
-                      {selected.gate ? 'Redraw line' : 'Draw line'}
-                    </BUTWideButton>
+                    <span className="lm-inline">
+                      <button type="button" className="lm-btn" onClick={gate.onDraw} disabled={!canDraw}>
+                        {selected.gate ? 'Redraw' : 'Draw'}
+                      </button>
+                      {selected.gate ? <button type="button" className="lm-btn" onClick={gate.onClear}>Clear</button> : null}
+                    </span>
                   )}
-                  {selected.gate && !gate.drawing ? <BUTWideButton type="button" width="fill" onClick={gate.onClear}>Clear line</BUTWideButton> : null}
-                </span>
+                </div>
+                {gate.drawing ? (
+                  <span className="lm-muted">
+                    {gate.waitingForSecond ? 'Click the other side of the tracks.' : 'Click one side of the tracks.'} Esc cancels.
+                  </span>
+                ) : null}
+
+                <div className="lm-actions">
+                  <button type="button" className="lm-btn lm-btn--primary" onClick={onSave} disabled={saving || !selected.changed}>
+                    {saving ? 'Saving…' : 'Save'}
+                  </button>
+                  {selected.changed && !selected.isNew ? (
+                    <button type="button" className="lm-btn" onClick={() => onDiscard(selected.id)}>Undo</button>
+                  ) : null}
+                  {selected.source === 'imported' && !selected.isNew ? null : (
+                    <button type="button" className="lm-btn" onClick={onRemove} disabled={saving}>
+                      {selected.isNew ? 'Discard' : selected.source === 'custom' ? 'Delete' : 'Revert'}
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
-              <span className="station-platform-editor__hint">Click a marker to edit it.</span>
+              <span className="lm-muted">Click a marker to edit it.</span>
             )}
-            {message ? <span role="status" className="station-platform-editor__message">{message}</span> : null}
+            {message ? <span role="status" className="lm-muted">{message}</span> : null}
           </>
         ) : null}
       </div>
