@@ -542,3 +542,56 @@
         min-height: 100%;
     }
 }
+
+/* Drag handle on the right edge of the side panel (desktop, side by side). */
+.stations-map-sidebar-resizer {
+    display: none;
+}
+
+@media (min-width: 1024px) {
+    .stations-map-sidebar-resizer {
+        display: block;
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: calc(var(--stations-map-sidebar-width) - 4px);
+        width: 8px;
+        z-index: 1300;
+        cursor: col-resize;
+        touch-action: none;
+    }
+
+    .stations-map-sidebar-resizer::after {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 3px;
+        width: 2px;
+        background: transparent;
+        transition: background-color 120ms ease;
+    }
+
+    .stations-map-sidebar-resizer:hover::after,
+    .stations-map-sidebar-resizer:focus-visible::after,
+    .stations-content--resizing .stations-map-sidebar-resizer::after {
+        background: var(--accent-base);
+    }
+
+    .stations-map-page.stations-page .stations-content {
+        position: relative;
+    }
+
+    .stations-content--resizing {
+        user-select: none;
+    }
+
+    .stations-content--resizing .stations-osm-map__canvas {
+        pointer-events: none;
+    }
+
+    .stations-map-page.stations-page .stations-content.stations-content--resizing,
+    .stations-map-page.stations-page .stations-content.stations-content--resizing .stations-sidebar {
+        transition: none;
+    }
+}

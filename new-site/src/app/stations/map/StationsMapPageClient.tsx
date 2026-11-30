@@ -36,6 +36,7 @@ import { useIsStationEditor } from '@/hooks/useIsStationEditor'
 import { useStationPlatformEditor, type PlatformEditorStation } from '@/hooks/useStationPlatformEditor'
 import StationPlatformEditorPanel from '@/components/maps/StationPlatformEditorPanel'
 import LiveMarkersPanel, { type AdminMapView } from '@/components/maps/LiveMarkersPanel'
+import { useResizableSidebar } from '@/hooks/useResizableSidebar'
 import { useLiveMarkers, type LiveMarkerKind } from '@/hooks/useLiveMarkers'
 import { useStationAdminSidebarSections } from '@/hooks/useStationAdminSidebarSections'
 import { useMapsTimelineSession } from '@/hooks/useMapsTimelineSession'
@@ -121,6 +122,7 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const [stationDetailsLoading, setStationDetailsLoading] = useState(false)
   const [mapFitNonce, setMapFitNonce] = useState(0)
   const [sidebarVisible, setSidebarVisible] = useState(true)
+  const sidebarResize = useResizableSidebar('rs.stations-map.sidebar-width')
   useMapPageChromeScrollSnap(true)
 
   const {
@@ -491,14 +493,33 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
         </div>
       </div>
       <div
+        ref={sidebarResize.containerRef}
         className={[
           'stations-content',
           'stations-map-page__content',
           sidebarVisible ? '' : 'stations-content--sidebar-collapsed',
+          sidebarResize.dragging ? 'stations-content--resizing' : '',
         ]
           .filter(Boolean)
           .join(' ')}
+        style={{ '--stations-map-sidebar-width': `${sidebarResize.width}px` } as React.CSSProperties}
       >
+        {sidebarVisible ? (
+          <div
+            className="stations-map-sidebar-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize side panel"
+            aria-valuemin={sidebarResize.min}
+            aria-valuemax={sidebarResize.max}
+            aria-valuenow={sidebarResize.width}
+            tabIndex={0}
+            title="Drag to resize. Double-click to reset."
+            onPointerDown={sidebarResize.onPointerDown}
+            onKeyDown={sidebarResize.onKeyDown}
+            onDoubleClick={sidebarResize.reset}
+          />
+        ) : null}
         <StationsBrowseSidebar
           loading={stationsLoading}
           networkView={networkView}
