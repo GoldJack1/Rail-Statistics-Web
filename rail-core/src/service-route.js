@@ -29,7 +29,7 @@ const RAIL_ROUTE_URL = String(
       : "https://railstatistics.co.uk/api/rail-route"),
 );
 /** Bumps every cache when the rail line is laid differently. */
-export const RAIL_ROUTE_REV = "25";
+export const RAIL_ROUTE_REV = "26";
 const ROUTE_CACHE_MS = 30 * 60 * 1000;
 const ROUTE_CACHE_MAX = 400;
 const MAX_STOPS = 400;
@@ -538,7 +538,7 @@ async function loadPlatforms(mapped, lookup) {
 // -------------------------------------------------------- the rail route
 
 /** A platform road this far from the train's own line belongs to another line through the station. */
-const OWN_LINE_M = 8;
+const OWN_LINE_M = 3;
 
 function metresFromPath(path, point) {
   const cos = Math.cos((point.lat * Math.PI) / 180);
@@ -799,7 +799,10 @@ export async function platformRailRoute(vias, route, draft = false, finish = nul
     const kept = [];
     vias.forEach((via, index) => {
       if (dropped.has(index)) return;
-      kept.push({ index, point: loosened.has(index) ? [via.loose.lat, via.loose.lng] : [via.lat, via.lng] });
+      const point = loosened.has(index) ? [via.loose.lat, via.loose.lng] : [via.lat, via.lng];
+      // A junction's gate rides along as a third item, for the rail router: see ownRailRoute.
+      if (via.gate) point.push({ gate: via.gate });
+      kept.push({ index, point });
     });
     return kept;
   };
@@ -934,15 +937,28 @@ function markerPoints(mapped, platformAt, marks, path, gates = {}) {
  * way the train is running: the nearer end first. `stops` carry `tpl` and `index`; `vias` are the
  * route points in stop order, each with its stop `index`.
  */
-export function withJunctionVias(vias, stops, byTiploc) {
-  const wanted = stops.filter((stop) => stop.tpl && byTiploc[String(stop.tpl).toUpperCase()]);
+export function withJunctionVias(vias, stops, byTiploc, gates = {}) {
+  const wanted = stops.filter((stop) => {
+    const tpl = String(stop.tpl || "").toUpperCase();
+    return tpl && (byTiploc[tpl] || gates[tpl]);
+  });
   if (!wanted.length) return vias;
   const out = [...vias];
   for (const stop of wanted) {
-    const points = byTiploc[String(stop.tpl).toUpperCase()];
+    const tpl = String(stop.tpl).toUpperCase();
+    const points = byTiploc[tpl];
     // Where this stop falls among the route points, by stop order.
     let at = out.findIndex((via) => via.index > stop.index);
     if (at < 0) at = out.length;
+    if (!points) {
+      // A junction with a line across its tracks, and no crossovers of its own: the route must cross that line,
+      // on whichever track that crosses it.
+      const gate = gates[tpl];
+      const lat = gate.reduce((sum, p) => sum + p[0], 0) / gate.length;
+      const lng = gate.reduce((sum, p) => sum + p[1], 0) / gate.length;
+      out.splice(at, 0, { lat, lng, loose: { lat, lng }, call: false, index: stop.index, gate });
+      continue;
+    }
     const before = at > 0 ? [out[at - 1].lat, out[at - 1].lng] : null;
     const after = at < out.length ? [out[at].lat, out[at].lng] : null;
     const first = points[0];
@@ -1038,7 +1054,7 @@ async function drawService(body, stops, options, cacheKey) {
   const passed = await passesOnTheLine(platformRouteWaypoints(mapped, platformAt, roadsAt), route);
   const { offLine, base } = passed;
   // Crossovers a junction on this service is known to use go into the route as points.
-  const vias = withJunctionVias(passed.vias, mapped, viasForRoute());
+  const vias = withJunctionVias(passed.vias, mapped, viasForRoute(), gatesForRoute().gates);
   // A draft is whichever line is ready first. The line without the guessed
   // passes has just been fetched, so it is not asked for twice.
   const finish = draft || options.route ? null : (points) => requestRailRoute(points, { lay: true, tiplocs });

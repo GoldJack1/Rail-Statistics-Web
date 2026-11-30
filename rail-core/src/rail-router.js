@@ -406,6 +406,9 @@ export function routeOnNetwork(net, from, to, options = {}) {
   for (const start of starts) {
     for (const end of ends) {
       if (end.edge === start.edge) {
+        // Along the one piece of track: only the way the train is already heading.
+        const dir = end.t >= start.t ? 0 : 1;
+        if (options.heading != null && end.t !== start.t && angleBetween(options.heading, net.heading[2 * start.edge + dir]) > MAX_TURN) continue;
         const cost = Math.abs(end.t - start.t) * net.length[start.edge] + start.extra + end.extra;
         if (cost < best) {
           best = cost;
@@ -416,6 +419,8 @@ export function routeOnNetwork(net, from, to, options = {}) {
     }
     for (const dir of [0, 1]) {
       const state = 2 * start.edge + dir;
+      // A leg carries on the way the last one was heading, so a route never turns back at a waypoint.
+      if (options.heading != null && angleBetween(options.heading, net.heading[state]) > MAX_TURN) continue;
       const remaining = (dir === 0 ? 1 - start.t : start.t) * net.length[start.edge];
       const cost = remaining + start.extra;
       if (net.mark[state] === run && net.cost[state] <= cost) continue;
@@ -478,6 +483,61 @@ export function routeOnNetwork(net, from, to, options = {}) {
   return path;
 }
 
+/** The way a path is heading at its end, in the same terms as the network's own headings. */
+export function endHeading(path) {
+  for (let i = path.length - 1; i > 0; i--) {
+    const a = path[i - 1];
+    const b = path[i];
+    const dy = (b[0] - a[0]) * M_PER_DEG;
+    const dx = (b[1] - a[1]) * M_PER_DEG * Math.cos(((a[0] + b[0]) / 2) * (Math.PI / 180));
+    if (Math.hypot(dx, dy) > 0.2) return Math.atan2(dy, dx);
+  }
+  return null;
+}
+
+function pathMetres(path) {
+  let total = 0;
+  for (let i = 1; i < path.length; i++) total += metres(path[i - 1][0], path[i - 1][1], path[i][0], path[i][1]);
+  return total;
+}
+
+/** Where the segments p-q and a-b cross, as `[lat, lng]`, or null. Points are `[lat, lng]`. */
+function crossPoint(p, q, a, b) {
+  const d = (q[1] - p[1]) * (b[0] - a[0]) - (q[0] - p[0]) * (b[1] - a[1]);
+  if (Math.abs(d) < 1e-15) return null;
+  const t = ((a[1] - p[1]) * (b[0] - a[0]) - (a[0] - p[0]) * (b[1] - a[1])) / d;
+  const u = ((a[1] - p[1]) * (q[0] - p[0]) - (a[0] - p[0]) * (q[1] - p[1])) / d;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])];
+}
+
+/** Every place a track crosses a gate, the line drawn across the tracks at a junction. A point is `[lat, lng]`. */
+export function gateCrossings(net, gate) {
+  const found = [];
+  const seen = new Set();
+  for (let g = 1; g < gate.length; g++) {
+    const a = gate[g - 1];
+    const b = gate[g];
+    const x0 = Math.floor((Math.min(a[1], b[1]) - GRID * 0.01) / GRID);
+    const x1 = Math.floor((Math.max(a[1], b[1]) + GRID * 0.01) / GRID);
+    const y0 = Math.floor((Math.min(a[0], b[0]) - GRID * 0.01) / GRID);
+    const y1 = Math.floor((Math.max(a[0], b[0]) + GRID * 0.01) / GRID);
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        net.grid.each(cellKey(x, y), (e) => {
+          if (seen.has(e * 8 + g)) return;
+          seen.add(e * 8 + g);
+          const from = net.from[e];
+          const to = net.to[e];
+          const at = crossPoint([net.lats[from], net.lngs[from]], [net.lats[to], net.lngs[to]], a, b);
+          if (at) found.push({ edge: e, point: at });
+        });
+      }
+    }
+  }
+  return found;
+}
+
 const networks = new Map();
 const building = new Map();
 let builtStamp = -1;
@@ -515,11 +575,31 @@ async function networkFor(tiplocs) {
 /**
  * One leg on our own rail, as `[lat, lng]` points, or null when there is no way along the track.
  * `options.tiplocs`: the TIPLOCs the service calls at or passes, which decide which limited hand edits apply.
+ * `options.heading`: the way the train is heading where the leg starts, so it does not turn back.
+ * A target with a gate, `[lat, lng, { gate }]`, is reached by crossing the gate on any track that crosses it. The
+ * crossing is chosen with `options.after`, the point that follows, so the way on is possible too.
  */
 export async function routeLegOnGraph(from, to, options = {}) {
   const net = await networkFor(options.tiplocs);
-  const path = routeOnNetwork(net, from, to, { relaxed: options.relaxed === true });
-  return path && path.length >= 2 ? path : null;
+  const route = { relaxed: options.relaxed === true, heading: options.heading ?? null };
+  const gate = to[2] && to[2].gate;
+  if (!gate) {
+    const path = routeOnNetwork(net, from, to, route);
+    return path && path.length >= 2 ? path : null;
+  }
+  let best = null;
+  for (const crossing of gateCrossings(net, gate)) {
+    const first = routeOnNetwork(net, from, crossing.point, route);
+    if (!first || first.length < 2) continue;
+    let total = pathMetres(first);
+    if (options.after) {
+      const onward = routeOnNetwork(net, first[first.length - 1], options.after, { relaxed: route.relaxed, heading: endHeading(first) });
+      if (!onward) continue;
+      total += pathMetres(onward);
+    }
+    if (!best || total < best.total) best = { total, path: first };
+  }
+  return best ? best.path : null;
 }
 
 /** Builds the base network if it is not built yet. Called at start-up, so the first service map does not wait for it. */
@@ -554,19 +634,24 @@ function joinLegs(legs) {
 
 /**
  * The line through every point on our own rail, changing track only where lines join. Points are
- * `[lat, lng]`. A waypoint in the middle that the rails cannot reach is left out, so the line still
- * follows our track. The first and last points must be reached: if their own track cannot be, the
- * nearest track that can is used. Null when they cannot be reached at all.
+ * `[lat, lng]`, and a point may carry a gate as a third item, `[lat, lng, { gate }]`: that point is reached
+ * by crossing the gate on any track that crosses it. Each leg starts where the last one ended and heads on
+ * the way it was going, so the line never turns back at a waypoint. A waypoint in the middle that the
+ * rails cannot reach is left out, so the line still follows our track. The first and last points must be
+ * reached: if their own track cannot be, the nearest track that can is used. Null when they cannot.
  */
 export async function ownRailRoute(points, onLeg = routeLegOnGraph, options = {}) {
   const legs = [];
+  let start = points[0];
+  let heading = null;
   let from = 0;
   for (let i = 1; i < points.length; i++) {
+    const after = i + 1 < points.length ? points[i + 1] : null;
     const attempt = async (relaxed) => {
-      const leg = await onLeg(points[from], points[i], { ...options, relaxed });
+      const leg = await onLeg(start, points[i], { ...options, relaxed, heading, after });
       let along = 0;
       if (leg) for (let k = 1; k < leg.length; k++) along += between(leg[k - 1], leg[k]);
-      const direct = between(points[from], points[i]);
+      const direct = between(start, points[i]);
       // A route far longer than the way between its ends has gone round, not along.
       return { leg, along, direct, sensible: !!leg && leg.length >= 2 && along <= legAllowance(direct) };
     };
@@ -579,6 +664,8 @@ export async function ownRailRoute(points, onLeg = routeLegOnGraph, options = {}
     const { leg, along, direct, sensible } = result;
     if (sensible) {
       legs.push(leg);
+      start = leg[leg.length - 1];
+      heading = endHeading(leg);
       from = i;
       continue;
     }

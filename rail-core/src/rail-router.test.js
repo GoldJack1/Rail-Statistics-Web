@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { buildNetwork, routeOnNetwork } from "./rail-router.js";
+import { buildNetwork, endHeading, gateCrossings, routeOnNetwork } from "./rail-router.js";
 import { passengerRailFile } from "./rail-lines.js";
 
 const lat = 53.8;
@@ -92,4 +92,23 @@ test("on the real network a long leg follows the track at close to the direct di
   assert.ok(path, "Doncaster to Leeds has a route");
   const direct = Math.hypot((leeds[0] - doncaster[0]) * 111320, (leeds[1] - doncaster[1]) * 66000);
   assert.ok(metres(path) < direct * 1.5, "and it is not far longer than the direct distance");
+});
+
+test("a gate across the tracks is found on every track that crosses it", () => {
+  const net = buildNetwork(crossover());
+  const gate = [[lat - 0.00002, mid + 0.00001], [lat + apart + 0.00002, mid + 0.00001]];
+  const found = gateCrossings(net, gate);
+  assert.equal(found.length, 2, "both running lines cross it");
+  assert.ok(found.some((f) => Math.abs(f.point[0] - lat) < 1e-6));
+  assert.ok(found.some((f) => Math.abs(f.point[0] - (lat + apart)) < 1e-6));
+});
+
+test("a leg that starts heading east does not turn back west", () => {
+  const net = buildNetwork([[[west, lat], [mid, lat], [east, lat]]]);
+  const start = [lat, mid];
+  assert.ok(routeOnNetwork(net, start, [lat, west]), "without a heading it may go either way");
+  assert.equal(routeOnNetwork(net, start, [lat, west], { heading: 0 }), null, "heading east, it cannot reach the west");
+  assert.ok(routeOnNetwork(net, start, [lat, east], { heading: 0 }));
+  const going = routeOnNetwork(net, [lat, west], start);
+  assert.ok(Math.abs(endHeading(going)) < 0.1, "a path heading east ends heading east");
 });
