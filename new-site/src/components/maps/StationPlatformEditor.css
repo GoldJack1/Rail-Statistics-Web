@@ -159,3 +159,14 @@
 .live-marker-savebar--changed {
   border-bottom-color: #ffd43b;
 }
+
+.gate-handle {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 3px solid #ff922b;
+  background: #ffffff;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5);
+  cursor: grab;
+}

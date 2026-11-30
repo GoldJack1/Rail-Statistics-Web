@@ -762,6 +762,13 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 gateDrawActive={gateDrawing}
                 gateFirst={gateFirst}
                 onGatePoint={addGatePoint}
+                onGateEndMove={(end, at) => {
+                  const marker = liveMarkers.markers.find((item) => item.id === liveMarkers.selectedId)
+                  if (!marker?.gate) return
+                  const gate: [[number, number], [number, number]] = [[...marker.gate[0]], [...marker.gate[1]]]
+                  gate[end] = [at.lat, at.lng]
+                  liveMarkers.edit(marker.id, { gate, ...gateMidpoint(gate) })
+                }}
                 onAddMarkerAt={liveMarkers.add}
                 onAddMarkerModeChange={setAddMarkerMode}
                 stationPin={platformStation ? (stationMove ?? { lat: platformStation.latitude, lng: platformStation.longitude }) : null}

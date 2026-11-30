@@ -134,6 +134,8 @@ interface StationsTracksMapProps {
   gateDrawActive?: boolean
   gateFirst?: LatLng | null
   onGatePoint?: (lat: number, lng: number) => void
+  /** Admin: an end of the selected marker's line was dragged. */
+  onGateEndMove?: (end: 0 | 1, at: { lat: number; lng: number }) => void
 }
 
 /**
@@ -176,6 +178,7 @@ export default function StationsTracksMap({
   gateDrawActive = false,
   gateFirst = null,
   onGatePoint,
+  onGateEndMove,
 }: StationsTracksMapProps) {
   const stageRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -192,19 +195,20 @@ export default function StationsTracksMap({
   const dataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const userCameraRef = useRef(false)
   const fitKeyRef = useRef('')
-  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint })
+  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGateEndMove })
   const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map())
   const platformMoveRef = useRef(onPlatformMove)
   const stationMoveRef = useRef(onStationMove)
   const stationMarkerRef = useRef<maplibregl.Marker | null>(null)
   const liveMarkerRef = useRef<maplibregl.Marker | null>(null)
+  const gateHandlesRef = useRef<maplibregl.Marker[]>([])
   const liveDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const gateDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const viewModeRef = useRef(viewMode)
   const viewTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint }
+    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGateEndMove }
     platformMoveRef.current = onPlatformMove
     stationMoveRef.current = onStationMove
   })
@@ -579,6 +583,41 @@ export default function StationsTracksMap({
     })
     liveMarkerRef.current = marker
   }, [map, viewMode, selectedMarkerId, liveLat, liveLng])
+
+  // The ends of the selected marker's line are handles, so the line can be moved without redrawing it.
+  const gateA = selectedLive?.gate?.[0]
+  const gateB = selectedLive?.gate?.[1]
+  const gateALat = gateA?.[0]
+  const gateALng = gateA?.[1]
+  const gateBLat = gateB?.[0]
+  const gateBLng = gateB?.[1]
+  useEffect(() => {
+    const instance = mapRef.current
+    const handles = gateHandlesRef.current
+    if (!instance || viewMode !== 'markers' || gateDrawActive || gateALat == null || gateALng == null || gateBLat == null || gateBLng == null) {
+      handles.forEach((handle) => handle.remove())
+      gateHandlesRef.current = []
+      return
+    }
+    const ends: Array<[number, number]> = [[gateALng, gateALat], [gateBLng, gateBLat]]
+    if (handles.length === 2) {
+      handles.forEach((handle, index) => handle.setLngLat(ends[index]))
+      return
+    }
+    gateHandlesRef.current = ends.map((lngLat, index) => {
+      const element = document.createElement('div')
+      element.className = 'gate-handle'
+      element.title = 'Drag to move this end of the line'
+      const handle = new maplibregl.Marker({ element, draggable: true }).setLngLat(lngLat).addTo(instance)
+      const report = () => {
+        const at = handle.getLngLat()
+        handlers.current.onGateEndMove?.(index as 0 | 1, { lat: at.lat, lng: at.lng })
+      }
+      handle.on('drag', report)
+      handle.on('dragend', report)
+      return handle
+    })
+  }, [map, viewMode, gateDrawActive, gateALat, gateALng, gateBLat, gateBLng])
 
   useEffect(() => {
     const instance = mapRef.current
