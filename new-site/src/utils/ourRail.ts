@@ -9,12 +9,36 @@ import { filletSharpBend } from './filletBend'
  */
 const SOURCE = 'our-rail'
 const LAYER = 'our-rail-line'
+const TRAM_SOURCE = 'our-supertram'
+const TRAM_LAYER = 'our-supertram-line'
+const TRAM_FILE = '/data/gb-supertram-lines.json'
+const TRAM_COLOUR = '#ff5700'
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
 type Network = { revision: number; lines: Array<[string, number[]]> }
 
 let loaded: { revision: number; data: GeoJSON.FeatureCollection } | null = null
 let pending: Promise<GeoJSON.FeatureCollection> | null = null
+let tram: GeoJSON.FeatureCollection | null = null
+
+/** The Sheffield Supertram, from OpenStreetMap like the rest. A small static file, fetched once. */
+async function loadTram(): Promise<GeoJSON.FeatureCollection> {
+  if (tram) return tram
+  try {
+    const response = await fetch(TRAM_FILE)
+    const body = (await response.json()) as { lines?: Array<Array<[number, number]>> }
+    tram = {
+      type: 'FeatureCollection',
+      features: (body.lines ?? []).map((line) => {
+        const flat = line.flat()
+        return { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: smoothTrack(flat) } }
+      }),
+    }
+  } catch {
+    tram = EMPTY
+  }
+  return tram
+}
 
 /** Units of a tenth of a metre, so the curve keeps its fine shape. */
 const DM_PER_DEG = 1_113_200
@@ -113,6 +137,22 @@ export function attachOurRail(map: MapLibreMap, ink: string, revision: number, v
       },
       firstLabel,
     )
+    map.addSource(TRAM_SOURCE, { type: 'geojson', data: tram ?? EMPTY, tolerance: 0.1, buffer: 32 })
+    map.addLayer(
+      {
+        id: TRAM_LAYER,
+        type: 'line',
+        source: TRAM_SOURCE,
+        minzoom: 7,
+        layout: { visibility: visible ? 'visible' : 'none', 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': TRAM_COLOUR,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.8, 12, 2, 16, 3.2, 19, 5],
+        },
+      },
+      firstLabel,
+    )
+    void loadTram().then((data) => (map.getSource(TRAM_SOURCE) as GeoJSONSource | undefined)?.setData(data))
   } else {
     map.setPaintProperty(LAYER, 'line-color', ink)
   }
@@ -126,5 +166,7 @@ export async function refreshOurRail(map: MapLibreMap, revision: number): Promis
 }
 
 export function setOurRailVisible(map: MapLibreMap, visible: boolean): void {
-  if (map.getLayer(LAYER)) map.setLayoutProperty(LAYER, 'visibility', visible ? 'visible' : 'none')
+  for (const id of [LAYER, TRAM_LAYER]) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none')
+  }
 }

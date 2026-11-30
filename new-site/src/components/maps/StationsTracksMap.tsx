@@ -31,7 +31,6 @@ import { adminIdToken } from '../../utils/adminIdToken'
 import { attachRailLayers, invalidateTrackOverrides, refreshTrackOverrides, setTrackOverridesVisible } from '../../utils/trackOverridesOverlay'
 import { setOurRailVisible } from '../../utils/ourRail'
 import { tracksRailInk } from '../../utils/tracksDarkStyle'
-import { ensureOrmSmoothProtocol } from '../../utils/ormSmoothTiles'
 import {
   canonicalTracksBasemap,
   OPENRAILWAYMAP_MAX_ZOOM,
@@ -314,7 +313,6 @@ export default function StationsTracksMap({
     const container = containerRef.current
     if (!container) return
     ensurePmtiles()
-    ensureOrmSmoothProtocol()
     const saved = readView(handlers.current.networkView)
     if (saved) userCameraRef.current = true
     const instance = new maplibregl.Map({

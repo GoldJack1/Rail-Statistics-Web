@@ -498,53 +498,6 @@ function spaceStyle(basemap: 'satellite' | 'night' | 'live' | 'google'): StyleSp
   }
 }
 
-const RAIL_FEATURES = ['rail', 'light_rail', 'tram', 'subway', 'narrow_gauge', 'funicular', 'miniature']
-/** South Yorkshire Supertram, matching the stations map. */
-const SUPERTRAM_BOX: GeoJSON.Polygon = {
-  type: 'Polygon',
-  coordinates: [[[-1.68, 53.305], [-1.28, 53.305], [-1.28, 53.525], [-1.68, 53.525], [-1.68, 53.305]]],
-}
-
-/** Open lines only. Proposed, under construction, and closed roads stay off the map. */
-function presentRailFilter(): ExpressionSpecification {
-  return [
-    'all',
-    ['in', ['get', 'feature'], ['literal', RAIL_FEATURES]],
-    ['==', ['coalesce', ['get', 'state'], 'present'], 'present'],
-  ]
-}
-
-function railLineColor(ink: string): ExpressionSpecification {
-  return [
-    'case',
-    ['in', ['get', 'feature'], ['literal', ['light_rail', 'tram', 'subway']]],
-    '#5ec269',
-    ink,
-  ]
-}
-
-function railLineWidth(): ExpressionSpecification {
-  return ['interpolate', ['linear'], ['zoom'], 4, 1, 8, 2, 10, 3, 16, 2.2, 19, 3]
-}
-
-function railLine(id: string, source: string, sourceLayer: string, ink: string, minzoom: number, maxzoom: number) {
-  return {
-    id,
-    type: 'line' as const,
-    source,
-    'source-layer': sourceLayer,
-    minzoom,
-    maxzoom,
-    filter: presentRailFilter(),
-    paint: {
-      'line-color': railLineColor(ink),
-      'line-width': railLineWidth(),
-      'line-opacity': 1,
-    },
-    layout: { 'line-cap': 'round' as const, 'line-join': 'round' as const },
-  }
-}
-
 /**
  * Present railway tracks on top of a basemap and under the place names.
  * Closed lines stay off, as they do on the stations map. The ink follows the
@@ -555,38 +508,8 @@ function withRailwayOverlay(base: StyleSpecification, _ink: string): StyleSpecif
     if (layer.id !== 'roads_rail' || layer.type !== 'line') return layer
     return { ...layer, paint: { ...layer.paint, 'line-opacity': 0 } }
   })
-  const overlay = [
-    // The ordinary track is our own geometry now (see ourRail.ts). Only the Sheffield Supertram
-    // still comes from OpenRailwayMap, because our rail file has no tram lines.
-    {
-      ...railLine('orm-supertram', 'orm-high', 'railway_line_high', '#ff5700', 7, 22),
-      filter: [
-        'all',
-        ['in', ['get', 'feature'], ['literal', ['light_rail', 'tram']]],
-        ['==', ['coalesce', ['get', 'state'], 'present'], 'present'],
-        ['within', SUPERTRAM_BOX],
-      ] as ExpressionSpecification,
-      paint: {
-        'line-color': '#ff5700',
-        'line-width': railLineWidth(),
-        'line-opacity': 1,
-      },
-    },
-  ]
-  const names = layers.findIndex((layer) => layer.type === 'symbol')
-  layers.splice(names < 0 ? layers.length : names, 0, ...overlay)
   return {
     ...base,
-    sources: {
-      ...base.sources,
-      'orm-high': {
-        type: 'vector',
-        tiles: ['smoothorm://railway_line_high,railway_text_km/{z}/{x}/{y}'],
-        minzoom: 7,
-        maxzoom: OPENRAILWAYMAP_MAX_ZOOM,
-        attribution: '<a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> © OpenStreetMap',
-      },
-    },
     layers,
   }
 }

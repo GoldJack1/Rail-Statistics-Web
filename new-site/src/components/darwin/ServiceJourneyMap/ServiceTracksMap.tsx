@@ -32,7 +32,6 @@ import {
 } from '../../../utils/tracksDarkStyle'
 import { attachRailLayers } from '../../../utils/trackOverridesOverlay'
 import { ensurePmtiles } from '../../../utils/pmtilesProtocol'
-import { ensureOrmSmoothProtocol } from '../../../utils/ormSmoothTiles'
 import { routeTracksJourney, splitRouteGaps } from '../../../utils/tracksRailRoute'
 import type { ServiceDetail, ServiceStop } from '../../../types/darwin'
 
@@ -329,7 +328,6 @@ export function ServiceTracksMap({
     if (!container || mapped.length < 1) return
     const center = [mapped[0].lng, mapped[0].lat]
     ensurePmtiles()
-    ensureOrmSmoothProtocol()
     const rails = routeModeRef.current === 'rail'
     appliedStyle.current = `${basemapRef.current}:${routeModeRef.current}`
     const map = new maplibregl.Map({

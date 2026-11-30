@@ -1,4 +1,3 @@
-import type * as maplibregl from 'maplibre-gl'
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl'
 import { fetchDarwin } from './darwinReadyFetch'
 import { setTrackMasks, type MaskPoint } from './trackMasks'
@@ -17,7 +16,6 @@ const CACHE_MS = 60_000
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 
 let cached: { at: number; data: GeoJSON.FeatureCollection; revision: string; rev: number } | null = null
-let appliedMasks = ''
 let pending: Promise<GeoJSON.FeatureCollection> | null = null
 
 export function trackOverridesCollection(payload: OverridePayload | null): GeoJSON.FeatureCollection {
@@ -88,27 +86,10 @@ export function attachTrackOverrides(map: MapLibreMap, visible = true): void {
   void refreshTrackOverrides(map)
 }
 
-/** The rail-map tiles already drawn have the old track in them, so they are fetched again once the masks are known. */
-function reloadRailTiles(map: MapLibreMap): void {
-  const tiles: Record<string, string[]> = {
-    'orm-low': ['smoothorm://standard_railway_line_low/{z}/{x}/{y}'],
-    'orm-high': ['smoothorm://railway_line_high,railway_text_km/{z}/{x}/{y}'],
-  }
-  for (const [id, urls] of Object.entries(tiles)) {
-    const source = map.getSource(id) as (maplibregl.Source & { setTiles?: (tiles: string[]) => void }) | undefined
-    source?.setTiles?.(urls)
-  }
-}
-
 export async function refreshTrackOverrides(map: MapLibreMap): Promise<void> {
   const data = await loadTrackOverrides()
   const source = map.getSource(SOURCE) as GeoJSONSource | undefined
   source?.setData(data)
-  const revision = cached?.revision ?? ''
-  if (revision !== appliedMasks) {
-    appliedMasks = revision
-    reloadRailTiles(map)
-  }
 }
 
 export function setTrackOverridesVisible(map: MapLibreMap, visible: boolean): void {
