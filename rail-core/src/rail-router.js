@@ -32,9 +32,9 @@ const LATE_WEIGHT = 0.02;
  * Trains run on the left. Of the tracks that run side by side, a train on the right-hand half runs on the wrong
  * side, which costs this fraction of its length on top, so it uses the track on its left when a crossover lets it.
  */
-const WRONG_SIDE_WEIGHT = 0.5;
+const WRONG_SIDE_WEIGHT = 2;
 /** Tracks this near and this nearly parallel run side by side. */
-const SIDE_BY_SIDE_M = [2, 30];
+const SIDE_BY_SIDE_M = [2, 15];
 const SIDE_BY_SIDE_ANGLE = (20 * Math.PI) / 180;
 /** The sharpest turn a train can make at a point. */
 const MAX_TURN = (100 * Math.PI) / 180;
@@ -618,6 +618,28 @@ function pathMetres(path) {
   return total;
 }
 
+/**
+ * A gate is a line a person drew across the tracks of a junction, and it often stops short of the outer track on one side.
+ * It is taken a little beyond each end, so the tracks beside the ones it crosses are found too.
+ */
+const GATE_REACH_M = 26;
+
+function reachedGate(gate) {
+  if (gate.length < 2) return gate;
+  const out = gate.map((p) => [p[0], p[1]]);
+  const stretch = (tip, next) => {
+    const cos = Math.cos((tip[0] * Math.PI) / 180);
+    const dx = (tip[1] - next[1]) * cos * M_PER_DEG;
+    const dy = (tip[0] - next[0]) * M_PER_DEG;
+    const length = Math.hypot(dx, dy);
+    if (length < 0.5) return tip;
+    return [tip[0] + (dy / length) * (GATE_REACH_M / M_PER_DEG), tip[1] + (dx / length) * (GATE_REACH_M / (M_PER_DEG * cos))];
+  };
+  out[0] = stretch(gate[0], gate[1]);
+  out[out.length - 1] = stretch(gate[gate.length - 1], gate[gate.length - 2]);
+  return out;
+}
+
 /** Where the segments p-q and a-b cross, as `[lat, lng]`, or null. Points are `[lat, lng]`. */
 function crossPoint(p, q, a, b) {
   const d = (q[1] - p[1]) * (b[0] - a[0]) - (q[0] - p[0]) * (b[1] - a[1]);
@@ -629,7 +651,8 @@ function crossPoint(p, q, a, b) {
 }
 
 /** Every place a track crosses a gate, the line drawn across the tracks at a junction. A point is `[lat, lng]`. */
-export function gateCrossings(net, gate) {
+export function gateCrossings(net, drawn) {
+  const gate = reachedGate(drawn);
   const found = [];
   const seen = new Set();
   for (let g = 1; g < gate.length; g++) {
@@ -715,13 +738,29 @@ export async function routeLegOnGraph(from, to, options = {}) {
     if (!first || first.length < 2) continue;
     let total = pathMetres(first);
     if (options.after) {
-      const onward = routeOnNetwork(net, first[first.length - 1], options.after, { relaxed: route.relaxed, heading: endHeading(first), flexTo: Boolean(options.after[2] && options.after[2].flex) });
+      const onward = shortestTo(net, first[first.length - 1], options.after, { relaxed: route.relaxed, heading: endHeading(first) });
       if (!onward) continue;
-      total += pathMetres(onward);
+      total += onward;
     }
     if (!best || total < best.total) best = { total, path: first };
   }
   return best ? best.path : null;
+}
+
+/** How far it is along the track from a point to a target, which may be a gate crossed on any track. Null when there is no way. */
+function shortestTo(net, from, target, options) {
+  const flexTo = Boolean(target[2] && target[2].flex);
+  const gate = target[2] && target[2].gate;
+  if (!gate) {
+    const path = routeOnNetwork(net, from, target, { ...options, flexTo });
+    return path ? pathMetres(path) : null;
+  }
+  let best = null;
+  for (const crossing of gateCrossings(net, gate)) {
+    const path = routeOnNetwork(net, from, crossing.point, options);
+    if (path && (best === null || pathMetres(path) < best)) best = pathMetres(path);
+  }
+  return best;
 }
 
 /** Builds the base network if it is not built yet. Called at start-up, so the first service map does not wait for it. */
@@ -763,6 +802,20 @@ function joinLegs(legs) {
  * reached: if their own track cannot be, the nearest track that can is used. Null when they cannot.
  */
 export async function ownRailRoute(points, onLeg = routeLegOnGraph, options = {}) {
+  let list = points;
+  // A stop on a dead end can be reached but nothing can be reached from it. When the line then cannot go on, the
+  // stop it got stuck at is left out and the line is drawn again without it.
+  for (let tries = 0; tries < 6; tries++) {
+    const done = await drawLegs(list, onLeg, options);
+    if (done.path) return done.path;
+    if (done.stuckAt === null || done.stuckAt <= 0 || done.stuckAt >= list.length - 1) return null;
+    console.log(`own rail route: point ${done.stuckAt} leads nowhere, left out`);
+    list = list.filter((_, i) => i !== done.stuckAt);
+  }
+  return null;
+}
+
+async function drawLegs(points, onLeg, options) {
   const legs = [];
   let start = points[0];
   let heading = null;
@@ -797,7 +850,7 @@ export async function ownRailRoute(points, onLeg = routeLegOnGraph, options = {}
       continue;
     }
     console.log(`own rail route: last leg ${i} missed, ${why}`);
-    return null;
+    return { path: null, stuckAt: from };
   }
-  return legs.length ? joinLegs(legs) : null;
+  return { path: legs.length ? joinLegs(legs) : null, stuckAt: null };
 }

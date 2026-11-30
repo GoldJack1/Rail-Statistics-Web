@@ -45,3 +45,19 @@ test("a route line is smoothed through its own points and keeps both ends", () =
   assert.ok(out.length > path.length, "points are added between the mapped ones");
   for (const p of path) assert.ok(out.some((q) => Math.abs(q[0] - p[0]) < 1e-9 && Math.abs(q[1] - p[1]) < 1e-9), "every mapped point is kept");
 });
+
+test("a stop on a dead end, that can be reached but not left, is dropped and the line goes on without it", async () => {
+  const a = [53.8, -1.5];
+  const deadEnd = [53.8, -1.495];
+  const b = [53.8, -1.49];
+  const c = [53.8, -1.485];
+  const path = await ownRailRoute([a, deadEnd, b, c], async (from, to) => {
+    // From the dead end nothing can be reached; the end itself can be reached from the start.
+    if (from[0] === deadEnd[0] && from[1] === deadEnd[1]) return null;
+    return [from, to];
+  });
+  assert.ok(path, "the line is drawn");
+  assert.ok(!path.some((p) => p[1] === deadEnd[1]), "without the dead-end stop");
+  assert.deepEqual(path[0], a);
+  assert.deepEqual(path[path.length - 1], c);
+});
