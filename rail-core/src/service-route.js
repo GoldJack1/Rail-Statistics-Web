@@ -16,8 +16,9 @@ import { platformCoordsFor } from "./quai-platforms.js";
 import { gateCrossing } from "./gate-crossing.js";
 import { gatesForRoute } from "./marker-overrides.js";
 import { readPlatformRules } from "./platform-rules.js";
-import { routeLegOnGraph } from "./passenger-rail.js";
-import { overrideLines, trackOverridesStamp } from "./track-overrides.js";
+import { importedRailLines, routeLegOnGraph } from "./passenger-rail.js";
+import { editedPairs, overrideLines, trackOverridesStamp } from "./track-overrides.js";
+import { substituteEdited } from "./edited-geometry.js";
 
 const QUERY_READ_ONLY = /^(1|true|yes)$/i.test(String(process.env.QUERY_READ_ONLY || "").trim());
 const QUERY_ENV = String(process.env.QUERY_ENV || (QUERY_READ_ONLY ? "dev" : "live")).trim().toLowerCase();
@@ -750,8 +751,25 @@ export async function requestRailRoute(points, options = {}) {
     console.warn("track override route", error instanceof Error ? error.message : error);
     return null;
   });
-  if (patched) return patched;
-  return externalRailRoute(points, options);
+  const path = patched ?? (await externalRailRoute(points, options));
+  return path ? laidOnEditedTrack(path) : path;
+}
+
+const pairsCache = { stamp: -1, pairs: [] };
+
+/** Where the route ran along imported track that was reshaped by hand, it follows the reshaped line. */
+function laidOnEditedTrack(path) {
+  try {
+    const stamp = trackOverridesStamp();
+    if (pairsCache.stamp !== stamp) {
+      pairsCache.pairs = stamp ? editedPairs(importedRailLines()) : [];
+      pairsCache.stamp = stamp;
+    }
+    return pairsCache.pairs.length ? substituteEdited(path, pairsCache.pairs) : path;
+  } catch (error) {
+    console.warn("edited track", error instanceof Error ? error.message : error);
+    return path;
+  }
 }
 
 function bearing(a, b) {

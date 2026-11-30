@@ -94,6 +94,25 @@ export function publicTrackOverrides() {
   return out;
 }
 
+/**
+ * Each reshaped imported line with the line it replaced, as `[lat, lng]` points. `baseLines` are
+ * the imported `[[lon, lat], …]` lines. A line the import no longer has is left out.
+ */
+export function editedPairs(baseLines) {
+  const { edited } = readBody();
+  const ids = Object.keys(edited);
+  if (!ids.length) return [];
+  const want = new Set(ids);
+  const pairs = [];
+  for (const line of baseLines) {
+    const id = lineId(line);
+    if (!want.has(id)) continue;
+    const points = edited[id]?.points;
+    if (Array.isArray(points) && points.length >= 2) pairs.push({ original: line.map(([lng, lat]) => [lat, lng]), edited: points });
+  }
+  return pairs;
+}
+
 /** Added and edited lines as `[lat, lng]` points, with a stamp that changes when the file does. */
 export function overrideLines() {
   const { added, edited } = readBody();
