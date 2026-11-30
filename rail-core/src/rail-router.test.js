@@ -129,3 +129,38 @@ test("a train stays on its own track round a curve instead of cutting the inside
   // Starting on the inner track and ending on the outer one has to cross over, so that is still possible.
   assert.ok(routeOnNetwork(net, [innerLat, west], [outerLat, east]));
 });
+
+// Two tracks about 4.5 m apart and 2.6 km long, with a crossover at each end. Going east, the north one is on the left.
+function pair() {
+  const far = -1.46;
+  const south = [[-1.5, lat], [-1.4985, lat], [-1.4615, lat], [far, lat]];
+  const north = [[-1.5, lat + apart], [-1.4982, lat + apart], [-1.4618, lat + apart], [-1.4615, lat + apart], [far, lat + apart]];
+  const xover1 = [[-1.4985, lat], [-1.4982, lat + apart]];
+  const xover2 = [[-1.4618, lat + apart], [-1.4615, lat]];
+  return [south, north, xover1, xover2];
+}
+
+test("trains run on the left: a train on the right-hand track crosses to the left-hand one when it can", () => {
+  const net = buildNetwork(pair());
+  const path = routeOnNetwork(net, [lat, -1.5], [lat, -1.46]);
+  assert.ok(path, "a route exists");
+  assert.ok(path.some(([la, lo]) => Math.abs(la - (lat + apart)) < 1e-6 && Math.abs(lo + 1.4982) < 1e-6), "it crosses to the north track, on the left");
+  assert.ok(path.some(([la, lo]) => Math.abs(la - (lat + apart)) < 1e-6 && Math.abs(lo + 1.4618) < 1e-6), "and runs along it before crossing back");
+  const stays = routeOnNetwork(net, [lat + apart, -1.5], [lat + apart, -1.46]);
+  assert.ok(stays.every(([la]) => la > lat + apart * 0.9), "a train already on the left-hand track stays on it");
+});
+
+test("a train changes track as late as it can, not at the first crossover", () => {
+  // Two tracks 40 m apart, so neither is the right-hand one of a pair, with a crossover at each end of the stretch.
+  const gap = 0.00036;
+  // The top track bows out a little between the crossovers, so crossing at the first one is a few metres shorter.
+  const top = [[-1.5, lat + gap], [-1.4972, lat + gap], [-1.495, lat + gap + 0.00021], [-1.493, lat + gap], [-1.49, lat + gap]];
+  const bottom = [[-1.5, lat], [-1.497, lat], [-1.4928, lat], [-1.49, lat]];
+  const early = [[-1.4972, lat + gap], [-1.497, lat]];
+  const late = [[-1.493, lat + gap], [-1.4928, lat]];
+  const net = buildNetwork([top, bottom, early, late]);
+  const path = routeOnNetwork(net, [lat + gap, -1.5], [lat, -1.49]);
+  assert.ok(path, "a route exists");
+  assert.ok(path.some(([la, lo]) => Math.abs(la - lat) < 1e-6 && Math.abs(lo + 1.4928) < 1e-6), "it crosses at the later crossover");
+  assert.ok(!path.some(([la, lo]) => Math.abs(la - lat) < 1e-6 && Math.abs(lo + 1.497) < 1e-6), "and does not use the earlier one");
+});

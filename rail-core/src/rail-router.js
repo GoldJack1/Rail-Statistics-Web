@@ -23,6 +23,19 @@ const REACH_M = 6;
 const DIVERGE_PENALTY_M = 300;
 /** A way on this much more bent than the straightest is a turnout. */
 const DIVERGE_ANGLE = (3 * Math.PI) / 180;
+/**
+ * A change of track costs more the further it is from where the route ends, by this much for every metre still to
+ * go. Of two ways that are otherwise as good, the train changes track as late as it can, not at the first crossover.
+ */
+const LATE_WEIGHT = 0.02;
+/**
+ * Trains run on the left. Of the tracks that run side by side, a train on the right-hand half runs on the wrong
+ * side, which costs this fraction of its length on top, so it uses the track on its left when a crossover lets it.
+ */
+const WRONG_SIDE_WEIGHT = 0.5;
+/** Tracks this near and this nearly parallel run side by side. */
+const SIDE_BY_SIDE_M = [2, 30];
+const SIDE_BY_SIDE_ANGLE = (20 * Math.PI) / 180;
 /** The sharpest turn a train can make at a point. */
 const MAX_TURN = (100 * Math.PI) / 180;
 /** Cells for finding the nearest track, about 45 m. */
@@ -190,6 +203,63 @@ function joinLooseEnds(lines) {
   }
 }
 
+/**
+ * For each directed edge, whether a train running that way is on the right-hand half of the tracks beside it.
+ * Counted on the tracks that run alongside, to the left and to the right of the way it faces.
+ */
+function wrongSideFlags(lngs, lats, from, to, heading, grid, edges) {
+  const flags = new Uint8Array(edges * 2);
+  for (let e = 0; e < edges; e++) {
+    const a = from[e];
+    const b = to[e];
+    const mx = (lngs[a] + lngs[b]) / 2;
+    const my = (lats[a] + lats[b]) / 2;
+    const cos = Math.cos((my * Math.PI) / 180);
+    const h = heading[2 * e];
+    const hx = Math.cos(h);
+    const hy = Math.sin(h);
+    const cx = Math.floor(mx / GRID);
+    const cy = Math.floor(my / GRID);
+    const seen = new Set();
+    const tracks = new Set();
+    let left = 0;
+    let right = 0;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        grid.each(cellKey(cx + dx, cy + dy), (f) => {
+          if (f === e || seen.has(f)) return;
+          seen.add(f);
+          const px = (lngs[from[f]] - mx) * cos * M_PER_DEG;
+          const py = (lats[from[f]] - my) * M_PER_DEG;
+          const sx = (lngs[to[f]] - lngs[from[f]]) * cos * M_PER_DEG;
+          const sy = (lats[to[f]] - lats[from[f]]) * M_PER_DEG;
+          const len2 = sx * sx + sy * sy;
+          if (len2 === 0) return;
+          const t = Math.max(0, Math.min(1, -(px * sx + py * sy) / len2));
+          const nx = px + t * sx;
+          const ny = py + t * sy;
+          const d = Math.hypot(nx, ny);
+          if (d < SIDE_BY_SIDE_M[0] || d > SIDE_BY_SIDE_M[1]) return;
+          let turn = Math.abs(heading[2 * f] - h) % Math.PI;
+          if (turn > Math.PI / 2) turn = Math.PI - turn;
+          if (turn > SIDE_BY_SIDE_ANGLE) return;
+          const side = hx * ny - hy * nx > 0 ? 1 : -1;
+          // The same track, found through two of its pieces, is counted once.
+          const key = side * (1 + Math.round(d / 1.7));
+          if (tracks.has(key)) return;
+          tracks.add(key);
+          if (side > 0) left++;
+          else right++;
+        });
+      }
+    }
+    // Facing the other way, left and right swap.
+    flags[2 * e] = left + right >= 1 && 2 * left >= left + right + 1 ? 1 : 0;
+    flags[2 * e + 1] = left + right >= 1 && 2 * right >= left + right + 1 ? 1 : 0;
+  }
+  return flags;
+}
+
 /** The network a route is found on. */
 export function buildNetwork(rawLines) {
   const lines = cleanLines(rawLines);
@@ -279,6 +349,7 @@ export function buildNetwork(rawLines) {
     const y1 = Math.floor(Math.max(lats[from[e]], lats[to[e]]) / GRID);
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) grid.add(cellKey(x, y), e);
   }
+  const wrong = wrongSideFlags(lngs, lats, from, to, heading, grid, edges);
   return {
     lngs: Float64Array.from(lngs),
     lats: Float64Array.from(lats),
@@ -287,6 +358,7 @@ export function buildNetwork(rawLines) {
     length,
     heading,
     next,
+    wrong,
     outStart,
     outEdge,
     grid,
@@ -496,7 +568,8 @@ export function routeOnNetwork(net, from, to, options = {}) {
       const bend = angleBetween(arriving, net.heading[out]);
       if (bend > MAX_TURN) continue;
       const free = carries === -1 ? bend - straightest <= DIVERGE_ANGLE : out === carries;
-      const cost = g + net.length[out >> 1] + (free ? 0 : DIVERGE_PENALTY_M);
+      let cost = g + net.length[out >> 1] * (net.wrong[out] ? 1 + WRONG_SIDE_WEIGHT : 1);
+      if (!free) cost += DIVERGE_PENALTY_M + LATE_WEIGHT * metres(net.lats[node], net.lngs[node], aimLat, aimLng);
       if (net.mark[out] === run && net.cost[out] <= cost) continue;
       net.mark[out] = run;
       net.cost[out] = cost;
