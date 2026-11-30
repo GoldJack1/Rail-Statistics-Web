@@ -8,7 +8,7 @@ import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { BUTCircleButton } from '../buttons'
 import { SidePane } from '../darwin/SidePane/SidePane'
-import { ensurePmtiles } from '../darwin/ServiceJourneyMap/ServiceTracksMap'
+import { ensurePmtiles } from '../../utils/pmtilesProtocol'
 import {
   NETWORK_LABELS,
   isNetworkCollection,
@@ -188,6 +188,7 @@ export default function StationsTracksMap({
   const [zoom, setZoom] = useState(5)
   const [basemap, setBasemap] = useState<TracksBasemap>(storedBasemap)
   const basemapRef = useRef(basemap)
+  const appliedBasemapRef = useRef(basemap)
   const [layersOpen, setLayersOpen] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [immersive, setImmersive] = useState(false)
@@ -431,8 +432,11 @@ export default function StationsTracksMap({
     }
   }, [])
 
+  // The map starts on this style, so it is only set again when the choice changes.
   useEffect(() => {
     basemapRef.current = basemap
+    if (appliedBasemapRef.current === basemap) return
+    appliedBasemapRef.current = basemap
     mapRef.current?.setStyle(tracksMapStyle(basemap, true))
   }, [basemap])
 

@@ -2,7 +2,7 @@ import { VectorTile } from '@mapbox/vector-tile'
 import { fromVectorTileJs } from '@maplibre/vt-pbf'
 import * as maplibregl from 'maplibre-gl'
 import Pbf from 'pbf'
-import { filletSharpBend } from './tracksRailRoute'
+import { filletSharpBend } from './filletBend'
 
 const EARTH_M = 40_075_016.686
 /** Same curve the route line uses, so the tracks and the journey bend together. */

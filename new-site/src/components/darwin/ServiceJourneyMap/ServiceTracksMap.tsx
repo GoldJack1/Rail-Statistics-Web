@@ -5,7 +5,6 @@ import { createPortal } from 'react-dom'
 import { CornersIn, CornersOut, Minus, NavigationArrow, Plus, Stack } from '@phosphor-icons/react'
 import * as maplibregl from 'maplibre-gl'
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl'
-import { Protocol } from 'pmtiles'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { BUTCircleButton } from '../../buttons'
 import { SidePane } from '../SidePane/SidePane'
@@ -30,6 +29,7 @@ import {
   tracksRouteCasing,
   type TracksBasemap,
 } from '../../../utils/tracksDarkStyle'
+import { ensurePmtiles } from '../../../utils/pmtilesProtocol'
 import { ensureOrmSmoothProtocol } from '../../../utils/ormSmoothTiles'
 import { routeTracksJourney, splitRouteGaps } from '../../../utils/tracksRailRoute'
 import type { ServiceDetail, ServiceStop } from '../../../types/darwin'
@@ -45,15 +45,6 @@ export type BranchTrack = {
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
 const NO_MARKS: Record<string, { lat: number; lng: number }> = {}
-
-let pmtilesReady = false
-export function ensurePmtiles() {
-  if (pmtilesReady) return
-  maplibregl.setWorkerUrl('/maplibre-gl-worker.js')
-  const protocol = new Protocol()
-  maplibregl.addProtocol('pmtiles', protocol.tile)
-  pmtilesReady = true
-}
 
 function frameJourney(map: MapLibreMap, stops: JourneyMapStop[]) {
   const pts = stops.filter((stop) => Number.isFinite(stop.lat) && Number.isFinite(stop.lng))
