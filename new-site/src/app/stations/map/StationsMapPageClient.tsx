@@ -79,7 +79,7 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const isAdminMode = useStationAdminMode()
   const isAdminMapRoute = pathname.startsWith('/admin/')
   const { collectionId, networkView, setNetworkView } = useStationCollection()
-  const { pendingChanges } = usePendingStationChanges()
+  const { pendingChanges, upsertPendingChange } = usePendingStationChanges()
   const { stations, stationsLoading, error, refetch, resolveStation, loadStationDetails, dataRevision } =
     useStationsMap()
   const { shouldGateAllNetworks, isLiteMode, enableFullMapOverride } =
@@ -90,7 +90,13 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const [selectedStation, setSelectedStation] = useState<Station | null>(null)
   // sessionStorage must restore after mount to avoid SSR hydration mismatches
   const [isEditMode, setIsEditMode] = useState(false)
-  const [platformStation, setPlatformStation] = useState<PlatformEditorStation | null>(null)
+  const [editedStation, setEditedStation] = useState<Station | null>(null)
+  const platformStation = useMemo<PlatformEditorStation | null>(
+    () => (editedStation ? { name: editedStation.stationName, latitude: editedStation.latitude, longitude: editedStation.longitude } : null),
+    [editedStation],
+  )
+  const [stationMove, setStationMove] = useState<{ lat: number; lng: number } | null>(null)
+  const [stationMoveStaged, setStationMoveStaged] = useState(false)
   const [platformFocus, setPlatformFocus] = useState<{ lat: number; lng: number; nonce: number } | null>(null)
   const platformEditor = useStationPlatformEditor(platformStation)
   const { isEditor: isStationEditor } = useIsStationEditor()
@@ -548,7 +554,29 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 message={platformEditor.message}
                 onAdd={platformEditor.addPlatform}
                 onSave={platformEditor.save}
-                onClose={() => setPlatformStation(null)}
+                onClose={() => {
+                  setEditedStation(null)
+                  setStationMove(null)
+                  setStationMoveStaged(false)
+                }}
+                stationMove={stationMove}
+                stationMoveStaged={stationMoveStaged}
+                onResetStationMove={() => {
+                  setStationMove(null)
+                  setStationMoveStaged(false)
+                }}
+                onStageStationMove={() => {
+                  if (!editedStation || !stationMove) return
+                  const target = getStationNetworkCollectionId(editedStation, networkView !== 'all' ? networkView : undefined)
+                  if (!target) return
+                  const existing = pendingChanges[editedStation.id]
+                  upsertPendingChange(
+                    editedStation,
+                    { ...existing?.updated, latitude: stationMove.lat, longitude: stationMove.lng },
+                    existing?.targetCollectionId ?? target,
+                  )
+                  setStationMoveStaged(true)
+                }}
                 onFocus={(platform) => setPlatformFocus({ lat: platform.lat, lng: platform.lng, nonce: Date.now() })}
               />
             ) : null
@@ -605,6 +633,11 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 fitNonce={mapFitNonce}
                 dataReady={dataReady}
                 editingStation={platformStation}
+                stationPin={platformStation ? (stationMove ?? { lat: platformStation.latitude, lng: platformStation.longitude }) : null}
+                onStationMove={(at) => {
+                  setStationMove(at)
+                  setStationMoveStaged(false)
+                }}
                 platformPins={platformEditor.platforms}
                 onPlatformMove={platformEditor.movePlatform}
                 platformFocus={platformFocus}
@@ -614,7 +647,11 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                   isPendingNew={selectedStationIsPending}
                   detailsLoading={stationDetailsLoading}
                   isEditMode={isAdminMode && isEditMode}
-                  onEditPlatforms={isAdminMode && isStationEditor ? () => setPlatformStation({ name: selectedStation?.stationName ?? '', latitude: selectedStation?.latitude ?? 0, longitude: selectedStation?.longitude ?? 0 }) : undefined}
+                  onEditPlatforms={isAdminMode && isStationEditor ? () => {
+                    setEditedStation(selectedStation)
+                    setStationMove(null)
+                    setStationMoveStaged(false)
+                  } : undefined}
                 />
               </StationsOsmMap>
             )}

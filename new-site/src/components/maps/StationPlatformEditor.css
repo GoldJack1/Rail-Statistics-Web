@@ -45,20 +45,35 @@
   flex: 1;
 }
 
-.station-platform-editor__pin {
-  min-width: 26px;
-  height: 26px;
-  padding: 0 6px;
-  border-radius: 13px;
+.station-platform-editor__pin,
+.station-platform-editor__station-pin {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
   border: 2px solid #fff;
   background: #d6336c;
   color: #fff;
   font-size: 12px;
   font-weight: 700;
-  line-height: 22px;
+  line-height: 1;
   text-align: center;
   cursor: grab;
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+
+.station-platform-editor__station-pin {
+  border-radius: 6px;
+  background: #1c7ed6;
+}
+
+.station-platform-editor__station {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .station-platform-editor--immersive {

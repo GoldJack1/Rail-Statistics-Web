@@ -6,7 +6,7 @@ import StationCard from '../cards/StationCard/StationCard'
 import LightRailStopCard from '../cards/LightRailStopCard/LightRailStopCard'
 import { isLightRailStop } from '../../utils/stationCardForNetwork'
 import { TrainSimple } from '@phosphor-icons/react'
-import { BUTBottomRoundedWideButton, BUTWideButton } from '../buttons'
+import { BUTSquaredWideButton, BUTWideButton } from '../buttons'
 import { isNetworkCollection } from '../../constants/stationCollections'
 import { buildStationPath, getStationNetworkCollectionId } from '../../utils/stationAreaSlug'
 import { formatMapPanelLocationDisplay } from '../../utils/formatStationLocation'
@@ -88,14 +88,14 @@ const StationsMapSelectedPanel = forwardRef<HTMLElement, StationsMapSelectedPane
                 onCardClick={openStation}
                 onInfoClick={openStation}
                 footer={onEditPlatforms && !isPendingNew ? (
-                  <BUTBottomRoundedWideButton
+                  <BUTSquaredWideButton
                     type="button"
                     width="fill"
                     icon={<TrainSimple size={18} weight="bold" aria-hidden />}
                     onClick={onEditPlatforms}
                   >
                     Edit platforms
-                  </BUTBottomRoundedWideButton>
+                  </BUTSquaredWideButton>
                 ) : null}
               />
             ) : (
@@ -105,14 +105,14 @@ const StationsMapSelectedPanel = forwardRef<HTMLElement, StationsMapSelectedPane
                 onCardClick={openStation}
                 onInfoClick={openStation}
                 footer={onEditPlatforms && !isPendingNew ? (
-                  <BUTBottomRoundedWideButton
+                  <BUTSquaredWideButton
                     type="button"
                     width="fill"
                     icon={<TrainSimple size={18} weight="bold" aria-hidden />}
                     onClick={onEditPlatforms}
                   >
                     Edit platforms
-                  </BUTBottomRoundedWideButton>
+                  </BUTSquaredWideButton>
                 ) : null}
               />
             )}

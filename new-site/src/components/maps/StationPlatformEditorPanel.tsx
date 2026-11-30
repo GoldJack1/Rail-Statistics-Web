@@ -18,6 +18,10 @@ export default function StationPlatformEditorPanel({
   onSave,
   onClose,
   onFocus,
+  stationMove,
+  stationMoveStaged,
+  onStageStationMove,
+  onResetStationMove,
 }: {
   stationName: string
   platforms: EditorPlatform[]
@@ -28,6 +32,11 @@ export default function StationPlatformEditorPanel({
   onSave: () => void
   onClose: () => void
   onFocus: (platform: EditorPlatform) => void
+  /** Where the station marker was dragged to, if it was. */
+  stationMove: { lat: number; lng: number } | null
+  stationMoveStaged: boolean
+  onStageStationMove: () => void
+  onResetStationMove: () => void
 }) {
   const [expanded, setExpanded] = useState(true)
   const [newRef, setNewRef] = useState('')
@@ -44,6 +53,28 @@ export default function StationPlatformEditorPanel({
         <span className="station-platform-editor__hint">
           {loading ? 'Loading platforms…' : 'Drag each platform pin on the map to where it is, then Save.'}
         </span>
+        <div className="station-platform-editor__station">
+          <strong>Station marker</strong>
+          <span className="station-platform-editor__hint">
+            Drag the blue station marker on the map to move the station itself.
+          </span>
+          {stationMove ? (
+            <>
+              <code>{stationMove.lat.toFixed(6)}, {stationMove.lng.toFixed(6)}</code>
+              <span className="station-platform-editor__actions">
+                <BUTWideButton type="button" width="fill" onClick={onStageStationMove} disabled={stationMoveStaged}>
+                  {stationMoveStaged ? 'Staged for review' : 'Stage station move'}
+                </BUTWideButton>
+                <BUTWideButton type="button" width="fill" onClick={onResetStationMove}>Undo</BUTWideButton>
+              </span>
+              {stationMoveStaged ? (
+                <span className="station-platform-editor__hint">
+                  Added to pending changes. Publish it from Pending changes in Admin.
+                </span>
+              ) : null}
+            </>
+          ) : null}
+        </div>
         <ul className="station-platform-editor__list">
           {platforms.map((item) => (
             <li key={item.ref}>

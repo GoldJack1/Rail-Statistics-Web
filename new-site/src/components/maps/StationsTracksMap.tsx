@@ -111,6 +111,9 @@ interface StationsTracksMapProps {
   platformPins?: EditorPlatform[]
   onPlatformMove?: (ref: string, at: { lat: number; lng: number }) => void
   platformFocus?: { lat: number; lng: number; nonce: number } | null
+  /** Draggable marker for the station itself while editing. */
+  stationPin?: { lat: number; lng: number } | null
+  onStationMove?: (at: { lat: number; lng: number }) => void
 }
 
 /**
@@ -139,6 +142,8 @@ export default function StationsTracksMap({
   platformPins = [],
   onPlatformMove,
   platformFocus = null,
+  stationPin = null,
+  onStationMove,
 }: StationsTracksMapProps) {
   const stageRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -158,10 +163,13 @@ export default function StationsTracksMap({
   const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView })
   const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map())
   const platformMoveRef = useRef(onPlatformMove)
+  const stationMoveRef = useRef(onStationMove)
+  const stationMarkerRef = useRef<maplibregl.Marker | null>(null)
 
   useEffect(() => {
     handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView }
     platformMoveRef.current = onPlatformMove
+    stationMoveRef.current = onStationMove
   })
 
   const { collection, byKey } = useMemo(() => {
@@ -295,6 +303,8 @@ export default function StationsTracksMap({
     setMap(instance)
     const markers = markersRef.current
     return () => {
+      stationMarkerRef.current?.remove()
+      stationMarkerRef.current = null
       markers.forEach((marker) => marker.remove())
       markers.clear()
       instance.remove()
@@ -388,6 +398,33 @@ export default function StationsTracksMap({
       markersRef.current.set(pin.ref, marker)
     }
   }, [map, platformPins, editingStation])
+
+  const pinLat = stationPin?.lat
+  const pinLng = stationPin?.lng
+  useEffect(() => {
+    const instance = mapRef.current
+    if (!instance) return
+    if (!editingStation || pinLat == null || pinLng == null) {
+      stationMarkerRef.current?.remove()
+      stationMarkerRef.current = null
+      return
+    }
+    const existing = stationMarkerRef.current
+    if (existing) {
+      existing.setLngLat([pinLng, pinLat])
+      return
+    }
+    const element = document.createElement('div')
+    element.className = 'station-platform-editor__station-pin'
+    element.textContent = 'S'
+    element.title = 'Station marker'
+    const marker = new maplibregl.Marker({ element, draggable: true }).setLngLat([pinLng, pinLat]).addTo(instance)
+    marker.on('dragend', () => {
+      const at = marker.getLngLat()
+      stationMoveRef.current?.({ lat: at.lat, lng: at.lng })
+    })
+    stationMarkerRef.current = marker
+  }, [map, editingStation, pinLat, pinLng])
 
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement === stageRef.current)
