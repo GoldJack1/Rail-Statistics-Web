@@ -242,3 +242,10 @@ html.svc-map-immersive body {
   display: flex;
   gap: 8px;
 }
+
+.svc-journey-map__adjust-json {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  resize: vertical;
+}
