@@ -19,7 +19,7 @@ export const KIND_COLOURS: Record<LiveMarkerKind, string> = {
   other: '#868e96',
 }
 
-export type AdminMapView = 'stations' | 'markers'
+export type AdminMapView = 'stations' | 'markers' | 'track'
 
 /** Admin: switch the map between stations and live data markers, and edit one marker. */
 export default function LiveMarkersPanel({
@@ -40,6 +40,7 @@ export default function LiveMarkersPanel({
   onRemove,
   onDiscard,
   gate,
+  trackContent,
 }: {
   view: AdminMapView
   onViewChange: (view: AdminMapView) => void
@@ -58,6 +59,8 @@ export default function LiveMarkersPanel({
   onSave: () => void
   onRemove: () => void
   onDiscard: (id: string) => void
+  /** The track editor's controls, shown when the view is Track. */
+  trackContent?: React.ReactNode
   gate: {
     drawing: boolean
     pointCount: number
@@ -77,8 +80,11 @@ export default function LiveMarkersPanel({
       <div className="lm">
         <div className="lm-seg" role="group" aria-label="Map view">
           <button type="button" aria-pressed={view === 'stations'} onClick={() => onViewChange('stations')}>Stations</button>
-          <button type="button" aria-pressed={view === 'markers'} onClick={() => onViewChange('markers')}>Live data markers</button>
+          <button type="button" aria-pressed={view === 'markers'} onClick={() => onViewChange('markers')}>Markers</button>
+          <button type="button" aria-pressed={view === 'track'} onClick={() => onViewChange('track')}>Track</button>
         </div>
+
+        {view === 'track' ? trackContent : null}
 
         {view === 'markers' ? (
           <>

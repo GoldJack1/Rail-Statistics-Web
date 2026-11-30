@@ -6,6 +6,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { effectiveLines, trackOverridesStamp } from "./track-overrides.js";
 import {
   RAIL_GRAPH_REVISION,
   buildRailGraph,
@@ -37,7 +38,36 @@ export function passengerRailFile() {
   return candidates.find((file) => existsSync(file)) || null;
 }
 
+let baseLines = null;
+let builtStamp = null;
+let rebuilding = null;
+
+/** The imported lines, read once. */
+export function importedRailLines() {
+  if (baseLines) return baseLines;
+  const file = passengerRailFile();
+  if (!file) return [];
+  baseLines = linesFromNetwork(JSON.parse(readFileSync(file, "utf8")));
+  return baseLines;
+}
+
 export function ensurePassengerRail() {
+  const stamp = trackOverridesStamp();
+  if (graph && builtStamp !== stamp && !rebuilding) {
+    // A save changed the hand edits: build the graph again, and keep answering from the old one meanwhile.
+    rebuilding = new Promise((resolve) => setTimeout(resolve, 0))
+      .then(() => {
+        const lines = effectiveLines(importedRailLines());
+        graph = buildRailGraph(lines);
+        builtStamp = stamp;
+        journeyCache.clear();
+        console.log(`passenger rail rebuilt, ${lines.length} lines`);
+      })
+      .catch((error) => console.error("passenger rail rebuild", error))
+      .finally(() => {
+        rebuilding = null;
+      });
+  }
   if (graph) return Promise.resolve(graph);
   if (!loading) {
     loading = Promise.resolve()
@@ -47,9 +77,10 @@ export function ensurePassengerRail() {
           console.warn("passenger rail file not found");
           return null;
         }
-        const lines = linesFromNetwork(JSON.parse(readFileSync(file, "utf8")));
+        const lines = effectiveLines(importedRailLines());
         if (lines.length < 1) return null;
         graph = buildRailGraph(lines);
+        builtStamp = stamp;
         console.log(`passenger rail ${lines.length} lines from ${file}`);
         return graph;
       })

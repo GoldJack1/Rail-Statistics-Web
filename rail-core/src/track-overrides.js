@@ -1,0 +1,190 @@
+/**
+ * Hand edits to our own rail geometry, kept apart from the imported file.
+ *
+ * gb-passenger-rail.json is regenerated, so nothing edited by hand lives in it.
+ * config/track-overrides.json says what to change when the route graph is built:
+ *   added   lines drawn by hand, by id
+ *   edited  a replacement for an imported line, by that line's id
+ *   hidden  imported line ids left out
+ * An imported line is named by its two ends and its point count, so a line that
+ * the import leaves alone keeps its edit when the file is regenerated.
+ * Read on each request, as the other config files are. TRACK_OVERRIDES_PATH
+ * overrides the location and TRACK_OVERRIDES_MIRROR_PATHS (comma separated)
+ * gets a copy of each save.
+ */
+import { copyFileSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PATH = () => process.env.TRACK_OVERRIDES_PATH || join(HERE, "../config/track-overrides.json");
+const MAX_POINTS = 2000;
+const MAX_CHANGES = 100;
+
+let cache = { path: "", stamp: -1, body: { added: {}, edited: {}, hidden: [] } };
+
+function readBody() {
+  const path = PATH();
+  try {
+    const stamp = statSync(path).mtimeMs;
+    if (cache.path === path && cache.stamp === stamp) return cache.body;
+    const parsed = JSON.parse(readFileSync(path, "utf8"));
+    const body = {
+      added: parsed?.added && typeof parsed.added === "object" ? parsed.added : {},
+      edited: parsed?.edited && typeof parsed.edited === "object" ? parsed.edited : {},
+      hidden: Array.isArray(parsed?.hidden) ? parsed.hidden.map(String) : [],
+    };
+    cache = { path, stamp, body };
+    return body;
+  } catch {
+    return { added: {}, edited: {}, hidden: [] };
+  }
+}
+
+/** Changes whenever the file does, 0 when there is none. */
+export function trackOverridesStamp() {
+  readBody();
+  return cache.stamp > 0 ? cache.stamp : 0;
+}
+
+const r5 = (n) => (Math.round(n * 1e5) / 1e5).toFixed(5);
+
+/** A stable name for an imported line: `[[lon, lat], …]` as the file has it. */
+export function lineId(line) {
+  const a = line[0];
+  const b = line[line.length - 1];
+  return `${r5(a[1])},${r5(a[0])}|${r5(b[1])},${r5(b[0])}|${line.length}`;
+}
+
+function toLonLat(points) {
+  return points.map(([lat, lng]) => [lng, lat]);
+}
+
+/** The lines the graph is built from: imported, minus hidden, edited ones swapped, plus added. */
+export function effectiveLines(baseLines) {
+  const { added, edited, hidden } = readBody();
+  const gone = new Set(hidden);
+  const out = [];
+  for (const line of baseLines) {
+    const id = lineId(line);
+    if (gone.has(id)) continue;
+    const edit = edited[id];
+    out.push(edit && Array.isArray(edit.points) && edit.points.length >= 2 ? toLonLat(edit.points) : line);
+  }
+  for (const item of Object.values(added)) {
+    if (Array.isArray(item?.points) && item.points.length >= 2) out.push(toLonLat(item.points));
+  }
+  return out;
+}
+
+function inBox(points, { west, south, east, north }) {
+  return points.some(([lat, lng]) => lat >= south && lat <= north && lng >= west && lng <= east);
+}
+
+/**
+ * Lines in a box for the editor, as `[lat, lng]` points. `source` says which
+ * kind each is: imported, edited, hidden or added.
+ */
+export function listTracks(baseLines, box, limit = 2500) {
+  const { added, edited, hidden } = readBody();
+  const gone = new Set(hidden);
+  const lines = [];
+  for (const line of baseLines) {
+    if (lines.length >= limit) break;
+    const points = line.map(([lng, lat]) => [lat, lng]);
+    if (!inBox(points, box)) continue;
+    const id = lineId(line);
+    const edit = edited[id];
+    if (edit && Array.isArray(edit.points)) lines.push({ id, source: "edited", points: edit.points, ...(gone.has(id) ? { hidden: true } : {}) });
+    else lines.push({ id, source: gone.has(id) ? "hidden" : "imported", points, ...(gone.has(id) ? { hidden: true } : {}) });
+  }
+  for (const [id, item] of Object.entries(added)) {
+    if (Array.isArray(item?.points) && inBox(item.points, box)) {
+      lines.push({ id, source: "added", points: item.points, ...(item.name ? { name: item.name } : {}) });
+    }
+  }
+  return lines;
+}
+
+function writeFile(path, body) {
+  if (existsSync(path)) copyFileSync(path, `${path}.bak`);
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(body)}\n`);
+  renameSync(tmp, path);
+}
+
+function cleanPoints(value) {
+  if (!Array.isArray(value) || value.length < 2 || value.length > MAX_POINTS) return null;
+  const points = [];
+  for (const point of value) {
+    const lat = Number(point?.[0]);
+    const lng = Number(point?.[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 49 || lat > 61 || lng < -9 || lng > 2.5) return null;
+    points.push([Number(lat.toFixed(6)), Number(lng.toFixed(6))]);
+  }
+  return points;
+}
+
+/**
+ * Admin save. `add` is `[{ points, name? }]`; `edit` is `[{ id, points }]` (an
+ * imported line gets a replacement, an added line is changed); `hide` is
+ * imported ids; `restore` puts an imported line back, its edit and hiding
+ * dropped; `remove` deletes added lines.
+ */
+export function saveTracks(input) {
+  const add = Array.isArray(input?.add) ? input.add : [];
+  const edit = Array.isArray(input?.edit) ? input.edit : [];
+  const hide = (Array.isArray(input?.hide) ? input.hide : []).map(String);
+  const restore = (Array.isArray(input?.restore) ? input.restore : []).map(String);
+  const remove = (Array.isArray(input?.remove) ? input.remove : []).map(String);
+  const count = add.length + edit.length + hide.length + restore.length + remove.length;
+  if (count === 0) return { error: "nothing to save" };
+  if (count > MAX_CHANGES) return { error: "too many changes at once" };
+  const path = PATH();
+  let body;
+  try {
+    body = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    body = {};
+  }
+  const next = {
+    added: { ...(body.added && typeof body.added === "object" ? body.added : {}) },
+    edited: { ...(body.edited && typeof body.edited === "object" ? body.edited : {}) },
+    hidden: Array.isArray(body.hidden) ? [...body.hidden.map(String)] : [],
+  };
+  const ids = [];
+  for (const item of add) {
+    const points = cleanPoints(item?.points);
+    if (!points) return { error: "a track needs 2 to 2000 points inside Great Britain" };
+    const id = `T${Date.now().toString(36).toUpperCase()}${Math.floor(Math.random() * 36 ** 3).toString(36).toUpperCase()}`;
+    const name = String(item?.name || "").trim().slice(0, 80);
+    next.added[id] = { points, ...(name ? { name } : {}) };
+    ids.push(id);
+  }
+  for (const item of edit) {
+    const id = String(item?.id || "");
+    const points = cleanPoints(item?.points);
+    if (!id || !points) return { error: "an edit needs a line id and 2 to 2000 points inside Great Britain" };
+    if (next.added[id]) next.added[id] = { ...next.added[id], points };
+    else next.edited[id] = { points };
+    ids.push(id);
+  }
+  for (const id of hide) if (!next.hidden.includes(id)) next.hidden.push(id);
+  for (const id of restore) {
+    next.hidden = next.hidden.filter((item) => item !== id);
+    delete next.edited[id];
+  }
+  for (const id of remove) delete next.added[id];
+  writeFile(path, next);
+  const mirrors = String(process.env.TRACK_OVERRIDES_MIRROR_PATHS || "").split(",").map((item) => item.trim()).filter(Boolean);
+  let mirrored = 0;
+  for (const mirror of mirrors) {
+    try {
+      writeFile(mirror, next);
+      mirrored += 1;
+    } catch (error) {
+      console.warn("track overrides mirror", mirror, error instanceof Error ? error.message : error);
+    }
+  }
+  return { ok: true, ids, changes: count, mirrored };
+}

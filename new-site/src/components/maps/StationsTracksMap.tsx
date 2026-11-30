@@ -38,6 +38,7 @@ import {
 } from '../../utils/tracksDarkStyle'
 import type { EditorPlatform } from '../../hooks/useStationPlatformEditor'
 import type { LiveMarker, MarkerBounds } from '../../hooks/useLiveMarkers'
+import type { TrackLine, TrackPoint } from '../../hooks/useTrackEditor'
 type LatLng = [number, number]
 import type { Station } from '../../types'
 import { MapAddStationContextMenu, type MapAddStationContextMenuState } from './MapAddStationContextMenu'
@@ -56,6 +57,8 @@ const NO_KEYS: ReadonlySet<string> = new Set<string>()
 const NO_PLATFORMS: EditorPlatform[] = []
 const NO_MARKERS: LiveMarker[] = []
 const NO_DRAFT: LatLng[] = []
+const NO_TRACKS: TrackLine[] = []
+const NO_TRACK_DRAFT: TrackPoint[] = []
 
 function storedBasemap(): TracksBasemap {
   try {
@@ -122,7 +125,7 @@ interface StationsTracksMapProps {
   stationPin?: { lat: number; lng: number } | null
   onStationMove?: (at: { lat: number; lng: number }) => void
   /** Admin: show live data markers instead of stations. */
-  viewMode?: 'stations' | 'markers'
+  viewMode?: 'stations' | 'markers' | 'track'
   liveMarkers?: LiveMarker[]
   selectedMarkerId?: string | null
   onMarkerSelect?: (id: string | null) => void
@@ -131,6 +134,14 @@ interface StationsTracksMapProps {
   addMarkerMode?: boolean
   onAddMarkerAt?: (lat: number, lng: number) => void
   onAddMarkerModeChange?: (on: boolean) => void
+  /** Admin: our own rail geometry. */
+  trackLines?: TrackLine[]
+  selectedTrackId?: string | null
+  onTrackSelect?: (id: string | null) => void
+  onTrackPoints?: (id: string, points: TrackPoint[]) => void
+  trackDrawActive?: boolean
+  trackDraft?: TrackPoint[]
+  onTrackDrawPoint?: (lat: number, lng: number) => void
   /** Admin: drawing the line across the tracks for the selected marker. */
   gateDrawActive?: boolean
   gateDraft?: LatLng[]
@@ -176,6 +187,13 @@ export default function StationsTracksMap({
   addMarkerMode = false,
   onAddMarkerAt,
   onAddMarkerModeChange,
+  trackLines = NO_TRACKS,
+  selectedTrackId = null,
+  onTrackSelect,
+  onTrackPoints,
+  trackDrawActive = false,
+  trackDraft = NO_TRACK_DRAFT,
+  onTrackDrawPoint,
   gateDrawActive = false,
   gateDraft = NO_DRAFT,
   onGatePoint,
@@ -197,20 +215,24 @@ export default function StationsTracksMap({
   const dataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const userCameraRef = useRef(false)
   const fitKeyRef = useRef('')
-  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove })
+  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, onTrackSelect, onTrackPoints, trackDrawActive, onTrackDrawPoint })
   const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map())
   const platformMoveRef = useRef(onPlatformMove)
   const stationMoveRef = useRef(onStationMove)
   const stationMarkerRef = useRef<maplibregl.Marker | null>(null)
   const liveMarkerRef = useRef<maplibregl.Marker | null>(null)
   const gateHandlesRef = useRef<maplibregl.Marker[]>([])
+  const trackHandlesRef = useRef<maplibregl.Marker[]>([])
+  const trackHandlesLive = useRef<maplibregl.Marker[]>([])
+  const selectedPointsRef = useRef<TrackPoint[] | null>(null)
+  const trackDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const liveDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const gateDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const viewModeRef = useRef(viewMode)
   const viewTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove }
+    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, onTrackSelect, onTrackPoints, trackDrawActive, onTrackDrawPoint }
     platformMoveRef.current = onPlatformMove
     stationMoveRef.current = onStationMove
   })
@@ -330,6 +352,24 @@ export default function StationsTracksMap({
         },
       })
     }
+    const addTrackLayers = () => {
+      if (instance.getSource('track-lines')) return
+      instance.addSource('track-lines', { type: 'geojson', data: trackDataRef.current })
+      const layout = { visibility: viewModeRef.current === 'track' ? 'visible' : 'none' } as const
+      instance.addLayer({ id: 'track-hit', type: 'line', source: 'track-lines', layout, paint: { 'line-width': 16, 'line-opacity': 0 } })
+      instance.addLayer({
+        id: 'track-line',
+        type: 'line',
+        source: 'track-lines',
+        layout,
+        paint: {
+          'line-color': ['match', ['get', 'source'], 'edited', '#ff922b', 'added', '#51cf66', 'hidden', '#fa5252', 'draft', '#ffd43b', '#22b8cf'],
+          'line-width': ['case', ['get', 'selected'], 5, 3],
+          'line-opacity': ['case', ['get', 'selected'], 1, 0.85],
+          'line-dasharray': ['case', ['==', ['get', 'source'], 'hidden'], ['literal', [2, 2]], ['literal', [1, 0]]],
+        },
+      })
+    }
     const addGateLayers = () => {
       if (instance.getSource('gates')) return
       instance.addSource('gates', { type: 'geojson', data: gateDataRef.current })
@@ -340,14 +380,28 @@ export default function StationsTracksMap({
       addLayers()
       addLiveLayers()
       addGateLayers()
+      addTrackLayers()
     })
     if (instance.isStyleLoaded()) {
       addLayers()
       addLiveLayers()
       addGateLayers()
+      addTrackLayers()
     }
 
     instance.on('click', (event) => {
+      if (handlers.current.viewMode === 'track') {
+        const current = handlers.current
+        if (current.trackDrawActive) {
+          current.onTrackDrawPoint?.(event.lngLat.lat, event.lngLat.lng)
+          return
+        }
+        const hit = instance.getLayer('track-hit')
+          ? instance.queryRenderedFeatures(event.point, { layers: ['track-hit'] })[0]
+          : undefined
+        current.onTrackSelect?.(hit ? String(hit.properties?.id) : null)
+        return
+      }
       if (handlers.current.viewMode === 'markers') {
         const current = handlers.current
         if (current.addMarkerMode && current.onAddMarkerAt) {
@@ -393,6 +447,12 @@ export default function StationsTracksMap({
       })
     })
     instance.on('mousemove', (event) => {
+      if (handlers.current.viewMode === 'track') {
+        if (!instance.getLayer('track-hit')) return
+        const onLine = instance.queryRenderedFeatures(event.point, { layers: ['track-hit'] }).length > 0
+        instance.getCanvas().style.cursor = handlers.current.trackDrawActive ? 'crosshair' : onLine ? 'pointer' : ''
+        return
+      }
       const markersMode = handlers.current.viewMode === 'markers'
       const layer = markersMode ? 'live-hit' : 'stations-hit'
       if (!instance.getLayer(layer)) return
@@ -400,7 +460,7 @@ export default function StationsTracksMap({
       instance.getCanvas().style.cursor = (markersMode ? handlers.current.addMarkerMode || handlers.current.gateDrawActive : handlers.current.addStationMode) ? 'crosshair' : over ? 'pointer' : ''
     })
     instance.on('moveend', (event) => {
-      if (handlers.current.viewMode === 'markers') {
+      if (handlers.current.viewMode !== 'stations') {
         if (viewTimerRef.current !== null) window.clearTimeout(viewTimerRef.current)
         viewTimerRef.current = window.setTimeout(() => {
           viewTimerRef.current = null
@@ -419,6 +479,10 @@ export default function StationsTracksMap({
     setMap(instance)
     const markers = markersRef.current
     return () => {
+      trackHandlesRef.current.forEach((handle) => handle.remove())
+      trackHandlesRef.current = []
+      trackHandlesLive.current.forEach((handle) => handle.remove())
+      trackHandlesLive.current = []
       if (viewTimerRef.current !== null) window.clearTimeout(viewTimerRef.current)
       liveMarkerRef.current?.remove()
       liveMarkerRef.current = null
@@ -443,7 +507,7 @@ export default function StationsTracksMap({
   // Fit the network once its pins are ready; a network tab press (fitNonce) refits.
   useEffect(() => {
     const instance = mapRef.current
-    if (!instance || !dataReady || editingStation || viewMode === 'markers') return
+    if (!instance || !dataReady || editingStation || viewMode !== 'stations') return
     const key = `${networkView}:${fitNonce}`
     if (fitKeyRef.current === key) return
     if (fitKeyRef.current && fitKeyRef.current.split(':')[0] === networkView && fitKeyRef.current !== key) {
@@ -513,6 +577,105 @@ export default function StationsTracksMap({
   )
   useEffect(() => {
     const features: GeoJSON.Feature[] = []
+    for (const line of trackLines) {
+      features.push({
+        type: 'Feature',
+        properties: { id: line.id, source: line.hidden && line.source !== 'hidden' ? 'hidden' : line.source, selected: line.id === selectedTrackId },
+        geometry: { type: 'LineString', coordinates: line.points.map(([lat, lng]) => [lng, lat]) },
+      })
+    }
+    if (trackDraft.length >= 2) {
+      features.push({
+        type: 'Feature',
+        properties: { id: 'draft', source: 'draft', selected: true },
+        geometry: { type: 'LineString', coordinates: trackDraft.map(([lat, lng]) => [lng, lat]) },
+      })
+    }
+    trackDataRef.current = { type: 'FeatureCollection', features }
+    ;(mapRef.current?.getSource('track-lines') as GeoJSONSource | undefined)?.setData(trackDataRef.current)
+  }, [trackLines, selectedTrackId, trackDraft, map])
+
+  // Points being drawn show as dots until the line is finished.
+  useEffect(() => {
+    const instance = mapRef.current
+    const handles = trackHandlesRef.current
+    handles.forEach((handle) => handle.remove())
+    trackHandlesRef.current = []
+    if (!instance || viewMode !== 'track' || !trackDrawActive) return
+    trackHandlesRef.current = trackDraft.map(([lat, lng]) => {
+      const element = document.createElement('div')
+      element.className = 'track-vertex'
+      return new maplibregl.Marker({ element }).setLngLat([lng, lat]).addTo(instance)
+    })
+  }, [map, viewMode, trackDrawActive, trackDraft])
+
+  // The selected line's points are handles, and the small dots between them add a point.
+  const selectedTrack = trackLines.find((line) => line.id === selectedTrackId) ?? null
+  const selectedPoints = selectedTrack?.points ?? null
+  useEffect(() => {
+    selectedPointsRef.current = selectedPoints
+    const instance = mapRef.current
+    const live = trackHandlesLive.current
+    const clear = () => {
+      live.forEach((handle) => handle.remove())
+      trackHandlesLive.current = []
+    }
+    if (!instance || viewMode !== 'track' || trackDrawActive || !selectedTrackId || !selectedPoints || selectedPoints.length > 400) {
+      clear()
+      return
+    }
+    // Same number of points: only the positions moved.
+    const expected = selectedPoints.length + (selectedPoints.length - 1)
+    if (live.length === expected) {
+      selectedPoints.forEach((point, index) => live[index * 2].setLngLat([point[1], point[0]]))
+      for (let i = 0; i < selectedPoints.length - 1; i++) {
+        live[i * 2 + 1].setLngLat([(selectedPoints[i][1] + selectedPoints[i + 1][1]) / 2, (selectedPoints[i][0] + selectedPoints[i + 1][0]) / 2])
+      }
+      return
+    }
+    clear()
+    const markers: maplibregl.Marker[] = []
+    const emit = (points: TrackPoint[]) => onTrackPoints?.(selectedTrackId, points)
+    selectedPoints.forEach((point, index) => {
+      const element = document.createElement('div')
+      element.className = 'track-vertex'
+      const handle = new maplibregl.Marker({ element, draggable: true }).setLngLat([point[1], point[0]]).addTo(instance)
+      const report = () => {
+        const at = handle.getLngLat()
+        const next = (selectedPointsRef.current ?? selectedPoints).map((p) => [...p] as TrackPoint)
+        next[index] = [at.lat, at.lng]
+        emit(next)
+      }
+      handle.on('drag', report)
+      handle.on('dragend', report)
+      element.addEventListener('contextmenu', (event) => {
+        event.preventDefault()
+        const current = selectedPointsRef.current ?? selectedPoints
+        if (current.length <= 2) return
+        emit(current.filter((_, i) => i !== index))
+      })
+      markers.push(handle)
+      if (index < selectedPoints.length - 1) {
+        const mid = document.createElement('div')
+        mid.className = 'track-mid'
+        mid.title = 'Click to add a point here'
+        const next = selectedPoints[index + 1]
+        const middle = new maplibregl.Marker({ element: mid }).setLngLat([(point[1] + next[1]) / 2, (point[0] + next[0]) / 2]).addTo(instance)
+        mid.addEventListener('click', (event) => {
+          event.stopPropagation()
+          const current = selectedPointsRef.current ?? selectedPoints
+          const a = current[index]
+          const b = current[index + 1]
+          emit([...current.slice(0, index + 1), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ...current.slice(index + 1)])
+        })
+        markers.push(middle)
+      }
+    })
+    trackHandlesLive.current = markers
+  }, [map, viewMode, trackDrawActive, selectedTrackId, selectedPoints, onTrackPoints])
+
+  useEffect(() => {
+    const features: GeoJSON.Feature[] = []
     for (const marker of liveMarkers) {
       if (!marker.gate) continue
       features.push({
@@ -551,7 +714,10 @@ export default function StationsTracksMap({
         if (instance.getLayer(id)) instance.setLayoutProperty(id, 'visibility', showStations ? 'visible' : 'none')
       }
       for (const id of ['live-hit', 'live-dots']) {
-        if (instance.getLayer(id)) instance.setLayoutProperty(id, 'visibility', showStations ? 'none' : 'visible')
+        if (instance.getLayer(id)) instance.setLayoutProperty(id, 'visibility', viewMode === 'markers' ? 'visible' : 'none')
+      }
+      for (const id of ['track-hit', 'track-line']) {
+        if (instance.getLayer(id)) instance.setLayoutProperty(id, 'visibility', viewMode === 'track' ? 'visible' : 'none')
       }
     }
     apply()

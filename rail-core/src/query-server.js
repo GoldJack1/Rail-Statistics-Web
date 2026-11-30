@@ -20,7 +20,8 @@ import { computeServiceLocation, locationIsFresh } from "./location.js";
 import { osgbToWgs84 } from "./osgb.js";
 import { ensureDayImported, ridNeedsHsp, ridsNeedHsp, startBoardHspFill } from "./ensure-history-day.js";
 import { consistDocument, consistFromOrigin, endOfDayMilesForUnit, lookupConsist, normalizePtacVehicles, unitIdsFromConsistRow } from "./ptac-apply.js";
-import { ensurePassengerRail, passengerRailRevision, routePassengerJourney } from "./passenger-rail.js";
+import { ensurePassengerRail, importedRailLines, passengerRailRevision, routePassengerJourney } from "./passenger-rail.js";
+import { listTracks, saveTracks } from "./track-overrides.js";
 import { platformCoords } from "./quai-platforms.js";
 import { readPlatformRules, savePlatformFixes } from "./platform-rules.js";
 import { listMarkers, overrideGrid, overridesForSite, saveMarkers } from "./marker-overrides.js";
@@ -1496,6 +1497,26 @@ const server = createServer(async (req, res) => {
         json(res, 400, { error: saved.error }, { "cache-control": "no-store" });
         return;
       }
+      json(res, 200, saved, { "cache-control": "no-store" });
+      return;
+    }
+    if (url.pathname === "/api/admin/tracks" && req.method === "GET") {
+      const [west, south, east, north] = String(url.searchParams.get("bbox") || "").split(",").map(Number);
+      if (![west, south, east, north].every(Number.isFinite) || east - west > 0.6 || north - south > 0.6) {
+        json(res, 400, { error: "bbox must be west,south,east,north and under 0.6 degrees across" }, { "cache-control": "no-store" });
+        return;
+      }
+      json(res, 200, { lines: listTracks(importedRailLines(), { west, south, east, north }) }, { "cache-control": "no-store" });
+      return;
+    }
+    if (url.pathname === "/api/admin/tracks" && req.method === "POST") {
+      // The site proxy only forwards this after checking the caller is a station editor.
+      const saved = saveTracks(await readJson(req, 512_000));
+      if (saved.error) {
+        json(res, 400, { error: saved.error }, { "cache-control": "no-store" });
+        return;
+      }
+      void ensurePassengerRail();
       json(res, 200, saved, { "cache-control": "no-store" });
       return;
     }

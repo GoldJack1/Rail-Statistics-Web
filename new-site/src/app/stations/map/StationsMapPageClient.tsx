@@ -38,6 +38,8 @@ import StationPlatformEditorPanel from '@/components/maps/StationPlatformEditorP
 import LiveMarkersPanel, { type AdminMapView } from '@/components/maps/LiveMarkersPanel'
 import { GATE_MAX_POINTS, gateMidpoint, projectOnGate } from '@/utils/gateGeometry'
 import { useResizableSidebar } from '@/hooks/useResizableSidebar'
+import { useTrackEditor } from '@/hooks/useTrackEditor'
+import TrackEditorPanel from '@/components/maps/TrackEditorPanel'
 import { useLiveMarkers, type LiveMarkerKind } from '@/hooks/useLiveMarkers'
 import { useStationAdminSidebarSections } from '@/hooks/useStationAdminSidebarSections'
 import { useMapsTimelineSession } from '@/hooks/useMapsTimelineSession'
@@ -106,6 +108,7 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const [requestedAdminView, setAdminView] = useState<AdminMapView>('stations')
   const [addMarkerMode, setAddMarkerMode] = useState(false)
   const liveMarkers = useLiveMarkers()
+  const trackEditor = useTrackEditor()
   const [gateDrawing, setGateDrawing] = useState(false)
   const [gateDraft, setGateDraft] = useState<Array<[number, number]>>([])
   const selectedMarkerId = liveMarkers.selectedId
@@ -129,6 +132,16 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [gateDrawing, cancelGate, finishGate])
+  const { drawing: trackDrawing, cancelDraw: cancelTrackDraw, finishDraw: finishTrackDraw } = trackEditor
+  useEffect(() => {
+    if (!trackDrawing) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') cancelTrackDraw()
+      if (event.key === 'Enter') finishTrackDraw()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [trackDrawing, cancelTrackDraw, finishTrackDraw])
   const addGatePoint = useCallback((lat: number, lng: number) => {
     setGateDraft((list) => (list.length >= GATE_MAX_POINTS ? list : [...list, [lat, lng]]))
   }, [])
@@ -641,6 +654,29 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                   onSave={liveMarkers.saveSelected}
                   onRemove={liveMarkers.removeSelected}
                   onDiscard={liveMarkers.discard}
+                  trackContent={
+                    <TrackEditorPanel
+                      count={trackEditor.lines.length}
+                      loading={trackEditor.loading}
+                      saving={trackEditor.saving}
+                      message={trackEditor.message}
+                      drawing={trackEditor.drawing}
+                      draftCount={trackEditor.draft.length}
+                      selected={trackEditor.selected}
+                      onDraw={trackEditor.startDraw}
+                      onFinishDraw={trackEditor.finishDraw}
+                      onUndoDraw={trackEditor.undoDraftPoint}
+                      onCancelDraw={trackEditor.cancelDraw}
+                      onName={trackEditor.setName}
+                      onSave={() => void trackEditor.saveSelected()}
+                      onUndo={() => {
+                        if (trackEditor.selectedId) trackEditor.discard(trackEditor.selectedId)
+                      }}
+                      onHide={() => void trackEditor.hideSelected()}
+                      onRestore={() => void trackEditor.restoreSelected()}
+                      onRemove={() => void trackEditor.removeSelected()}
+                    />
+                  }
                   gate={{
                     drawing: gateDrawing,
                     pointCount: gateDraft.length,
@@ -757,7 +793,14 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                   const gate = liveMarkers.markers.find((marker) => marker.id === id)?.gate
                   liveMarkers.edit(id, gate ? projectOnGate(at, gate) : at)
                 }}
-                onViewportChange={liveMarkers.load}
+                onViewportChange={adminView === 'track' ? trackEditor.load : liveMarkers.load}
+                trackLines={trackEditor.lines}
+                selectedTrackId={trackEditor.selectedId}
+                onTrackSelect={trackEditor.setSelectedId}
+                onTrackPoints={trackEditor.setPoints}
+                trackDrawActive={trackEditor.drawing}
+                trackDraft={trackEditor.draft}
+                onTrackDrawPoint={trackEditor.addDraftPoint}
                 addMarkerMode={addMarkerMode}
                 gateDrawActive={gateDrawing}
                 gateDraft={gateDraft}
