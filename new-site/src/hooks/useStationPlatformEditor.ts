@@ -1,10 +1,15 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { fetchDarwin } from '@/utils/darwinReadyFetch'
 import { adminIdToken } from '@/utils/adminIdToken'
 
 const WITHIN_M = 500
+
+/** 0, 1, 2 … 10, then 10A, then letters: platform numbers in natural order, not text order. */
+export function comparePlatformRefs(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+}
 
 export type EditorPlatform = { ref: string; lat: number; lng: number; changed: boolean; /** The number it had when loaded, if renamed. */ was?: string }
 export type PlatformEditorStation = { name: string; latitude: number; longitude: number }
@@ -55,7 +60,6 @@ export function useStationPlatformEditor(station: PlatformEditorStation | null) 
           const point = pointOf(value)
           if (point) found.push({ ref: key.slice(3), ...point, changed: false })
         }
-        found.sort((a, b) => a.ref.localeCompare(b.ref, undefined, { numeric: true }))
         setPlatforms(found)
         setMessage(found.length ? '' : 'No platforms are mapped here yet. Add one below.')
       } catch {
@@ -134,5 +138,7 @@ export function useStationPlatformEditor(station: PlatformEditorStation | null) 
   }, [platforms, lat, lng])
 
   const open = lat != null && lng != null
-  return { platforms: open ? platforms : [], loading: open && loadedKey !== `${lat},${lng}`, saving, message: open ? message : '', movePlatform, renamePlatform, addPlatform, save }
+  // Always in order, however they were added or renamed.
+  const ordered = useMemo(() => [...platforms].sort((a, b) => comparePlatformRefs(a.ref, b.ref)), [platforms])
+  return { platforms: open ? ordered : [], loading: open && loadedKey !== `${lat},${lng}`, saving, message: open ? message : '', movePlatform, renamePlatform, addPlatform, save }
 }
