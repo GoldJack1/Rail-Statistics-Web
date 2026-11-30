@@ -54,8 +54,17 @@ export function overridesForSite() {
   return out;
 }
 
-function kindOf(crs) {
-  return crs && String(crs).trim() ? "station" : "junction";
+/**
+ * What an imported TIPLOC is. Only a CRS makes a station. The rest are told apart by
+ * name: "Doncaster Sig D108" is a signal, "Kennington Junction" or "X Jn" a junction,
+ * and sidings, depots and loops are "other".
+ */
+export function kindOf(crs, name = "") {
+  if (crs && String(crs).trim()) return "station";
+  const text = String(name || "");
+  if (/\bsig(nal)?s?\b/i.test(text)) return "signal";
+  if (/\b(jn|jcn|jct|junction)\b/i.test(text)) return "junction";
+  return "other";
 }
 
 /**
@@ -80,7 +89,7 @@ export function listMarkers(catalog, { west, south, east, north, limit = 3000 })
           lat: row.lat,
           lng: row.lng,
           name: row.name || "",
-          kind: kindOf(row.crs),
+          kind: kindOf(row.crs, row.name),
           source: "imported",
         });
       }

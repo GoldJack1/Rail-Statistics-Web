@@ -98,9 +98,24 @@
   padding: var(--space-sm) var(--space-md);
 }
 
-.station-platform-editor__table .rs-input,
-.station-platform-editor__table td > * {
-  min-width: 5rem;
+.station-platform-editor__cell-input {
+  box-sizing: border-box;
+  padding: 2px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.station-platform-editor__cell-input:hover {
+  border-bottom-color: var(--stations-table-cell-border, var(--border-color));
+}
+
+.station-platform-editor__cell-input:focus {
+  outline: none;
+  border-bottom-color: var(--accent-base);
 }
 
 .station-platform-editor__row--changed td {

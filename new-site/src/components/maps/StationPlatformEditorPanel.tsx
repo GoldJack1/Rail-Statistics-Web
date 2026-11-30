@@ -1,15 +1,29 @@
 'use client'
 
 import { useState } from 'react'
-import { BUTWideButton } from '../buttons'
+import { Eye } from '@phosphor-icons/react'
+import { BUTCircleButton, BUTWideButton } from '../buttons'
 import { TXTINPWideButton } from '../textInputs'
 import SidebarDropdownSection from '../misc/SidebarDropdownSection/SidebarDropdownSection'
 import type { EditorPlatform } from '@/hooks/useStationPlatformEditor'
 import '../cards/StationsTableView/StationsTableView.css'
 import './StationPlatformEditor.css'
 
-/** A platform name that renames on Enter or when it loses focus. */
-function RenameCell({ value, onRename }: { value: string; onRename: (next: string) => boolean }) {
+/** A bare text cell: a platform name or a coordinate, applied on Enter or when it loses focus. */
+function EditCell({
+  value,
+  label,
+  onCommit,
+  width,
+  numeric = false,
+}: {
+  value: string
+  label: string
+  /** True when the new text was accepted. */
+  onCommit: (next: string) => boolean
+  width: string
+  numeric?: boolean
+}) {
   const [draft, setDraft] = useState(value)
   const [seen, setSeen] = useState(value)
   if (seen !== value) {
@@ -17,18 +31,28 @@ function RenameCell({ value, onRename }: { value: string; onRename: (next: strin
     setDraft(value)
   }
   const commit = () => {
-    if (draft.trim().toUpperCase() === value) return
-    if (!onRename(draft)) setDraft(value)
+    if (draft.trim().toUpperCase() === value.toUpperCase()) return
+    if (!onCommit(draft)) setDraft(value)
   }
   return (
-    <TXTINPWideButton
+    <input
+      className="station-platform-editor__cell-input"
+      style={{ width }}
       value={draft}
-      onChange={setDraft}
-      onSubmit={commit}
+      aria-label={label}
+      inputMode={numeric ? 'decimal' : undefined}
+      spellCheck={false}
+      autoCapitalize="characters"
+      maxLength={numeric ? 12 : 6}
+      onChange={(event) => setDraft(numeric ? event.target.value : event.target.value.toUpperCase())}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+        if (event.key === 'Escape') {
+          setDraft(value)
+          event.currentTarget.blur()
+        }
+      }}
       onBlur={commit}
-      ariaLabel={`Platform ${value} name`}
-      maxLength={6}
-      uppercase
     />
   )
 }
@@ -42,6 +66,7 @@ export default function StationPlatformEditorPanel({
   message,
   onAdd,
   onRename,
+  onMove,
   onSave,
   onClose,
   onFocus,
@@ -57,6 +82,7 @@ export default function StationPlatformEditorPanel({
   message: string
   onAdd: (ref: string) => boolean
   onRename: (from: string, to: string) => boolean
+  onMove: (ref: string, at: { lat: number; lng: number }) => void
   onSave: () => void
   onClose: () => void
   onFocus: (platform: EditorPlatform) => void
@@ -125,14 +151,44 @@ export default function StationPlatformEditorPanel({
                     ].filter(Boolean).join(' ')}
                   >
                     <td>
-                      <RenameCell value={item.ref} onRename={(next) => onRename(item.ref, next)} />
+                      <EditCell value={item.ref} label={`Platform ${item.ref} name`} width="3.5rem" onCommit={(next) => onRename(item.ref, next)} />
                     </td>
-                    <td>{item.lat.toFixed(6)}</td>
-                    <td>{item.lng.toFixed(6)}</td>
                     <td>
-                      <BUTWideButton type="button" width="hug" onClick={() => onFocus(item)} ariaLabel={`Show platform ${item.ref} on the map`}>
-                        Show
-                      </BUTWideButton>
+                      <EditCell
+                        numeric
+                        value={item.lat.toFixed(6)}
+                        label={`Platform ${item.ref} latitude`}
+                        width="6.5rem"
+                        onCommit={(next) => {
+                          const lat = Number(next)
+                          if (!Number.isFinite(lat) || lat < 49 || lat > 61) return false
+                          onMove(item.ref, { lat, lng: item.lng })
+                          return true
+                        }}
+                      />
+                    </td>
+                    <td>
+                      <EditCell
+                        numeric
+                        value={item.lng.toFixed(6)}
+                        label={`Platform ${item.ref} longitude`}
+                        width="6.5rem"
+                        onCommit={(next) => {
+                          const lng = Number(next)
+                          if (!Number.isFinite(lng) || lng < -9 || lng > 2.5) return false
+                          onMove(item.ref, { lat: item.lat, lng })
+                          return true
+                        }}
+                      />
+                    </td>
+                    <td>
+                      <BUTCircleButton
+                        type="button"
+                        ariaLabel={`Show platform ${item.ref} on the map`}
+                        title="Show on map"
+                        icon={<Eye size={16} weight="bold" aria-hidden />}
+                        onClick={() => onFocus(item)}
+                      />
                     </td>
                   </tr>
                 ))}

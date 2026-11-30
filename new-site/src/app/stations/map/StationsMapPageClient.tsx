@@ -595,6 +595,7 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 message={platformEditor.message}
                 onAdd={platformEditor.addPlatform}
                 onRename={platformEditor.renamePlatform}
+                onMove={platformEditor.movePlatform}
                 onSave={platformEditor.save}
                 onClose={() => {
                   setEditedStation(null)

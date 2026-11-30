@@ -55,3 +55,14 @@ test("overrides replace an imported point, add custom points and survive being l
   assert.deepEqual(mod.overridesForSite(), {});
   delete process.env.MARKER_OVERRIDES_MIRROR_PATHS;
 });
+
+test("imported points are told apart by name", async () => {
+  const { kindOf } = await import("./marker-overrides.js");
+  assert.equal(kindOf("HHY", "Highbury & Islington"), "station");
+  assert.equal(kindOf("", "Doncaster Sig D108"), "signal");
+  assert.equal(kindOf(null, "Glenrothes Signal Et867"), "signal");
+  assert.equal(kindOf("", "Kennington Junction"), "junction");
+  assert.equal(kindOf("", "Gillingham Jn"), "junction");
+  assert.equal(kindOf("", "Barry Down Goods Loop"), "other");
+  assert.equal(kindOf("", "Signalman Road Depot"), "other");
+});
