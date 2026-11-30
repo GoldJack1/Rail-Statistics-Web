@@ -156,9 +156,11 @@ export function savePlatformFixes(input) {
       return { error: "each platform needs a ref, lat and lng" };
     }
     if (metres(lat, lng, near[0], near[1]) > 1500) return { error: `platform ${ref} is too far from the station` };
-    placed.push({ ref, lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) });
+    const was = refOf(stand?.was);
+    placed.push({ ref, was: was && was !== ref ? was : "", lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) });
   }
-  const touched = new Set([...placed.map((stand) => stand.ref), ...remove]);
+  const renamed = placed.filter((stand) => stand.was).map((stand) => stand.was);
+  const touched = new Set([...placed.map((stand) => stand.ref), ...placed.map((stand) => stand.was).filter(Boolean), ...remove]);
   let body;
   try {
     body = JSON.parse(readFileSync(FIXES_PATH, "utf8"));
@@ -177,6 +179,24 @@ export function savePlatformFixes(input) {
     ],
   };
   if (!Array.isArray(next.stations)) next.stations = [];
+  const placedRefs = new Set(placed.map((stand) => stand.ref));
+  for (const block of next.stations) {
+    // A number put back on the map is no longer dropped.
+    if (block.stands?.length || !Array.isArray(block.drop) || !Array.isArray(block.near)) continue;
+    if (metres(near[0], near[1], Number(block.near[0]), Number(block.near[1])) > 300) continue;
+    block.drop = block.drop.filter((ref) => !placedRefs.has(refOf(ref)));
+  }
+  if (renamed.length) {
+    // A renamed platform's old number is dropped from this station's list, in a block of its own.
+    const stationBlock = next.stations.find(
+      (block) => !block.stands?.length && Array.isArray(block.near) && metres(near[0], near[1], Number(block.near[0]), Number(block.near[1])) <= 300,
+    );
+    if (stationBlock) {
+      stationBlock.drop = [...new Set([...(stationBlock.drop || []).map(refOf), ...renamed])];
+    } else {
+      next.stations = [...next.stations, { near: [Number(near[0].toFixed(5)), Number(near[1].toFixed(5))], withinM: withinM, drop: renamed, stands: [] }];
+    }
+  }
   writeFixesFile(FIXES_PATH, next);
   const mirrors = String(process.env.PLATFORM_FIXES_MIRROR_PATHS || "").split(",").map((item) => item.trim()).filter(Boolean);
   const mirrored = [];

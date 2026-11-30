@@ -65,3 +65,19 @@ test("saving platform fixes replaces a stand at that station and keeps the rest"
   assert.deepEqual(JSON.parse(readFileSync(mirror, "utf8")), body);
   delete process.env.PLATFORM_FIXES_MIRROR_PATHS;
 });
+
+test("renaming a platform moves its fix and drops the old number at that station", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "platform-rename-"));
+  const fixes = join(dir, "fixes.json");
+  writeFileSync(fixes, JSON.stringify({ stands: [{ ref: "4", near: [51.546, -0.104], withinM: 300, lat: 51.5, lng: -0.1 }], stations: [] }));
+  process.env.PLATFORM_FIXES_PATH = fixes;
+  const mod = await import(`./platform-rules.js?rename=${Date.now()}`);
+  assert.equal(mod.savePlatformFixes({ near: [51.546, -0.104], stands: [{ ref: "4A", was: "4", lat: 51.5461, lng: -0.1031 }] }).ok, true);
+  let body = JSON.parse(readFileSync(fixes, "utf8"));
+  assert.deepEqual(body.stands.map((fix) => fix.ref), ["4A"]);
+  assert.deepEqual(body.stations[0].drop, ["4"]);
+  mod.savePlatformFixes({ near: [51.546, -0.104], stands: [{ ref: "4", was: "4A", lat: 51.5461, lng: -0.1031 }] });
+  body = JSON.parse(readFileSync(fixes, "utf8"));
+  assert.deepEqual(body.stands.map((fix) => fix.ref), ["4"]);
+  assert.deepEqual(body.stations[0].drop, ["4A"]);
+});

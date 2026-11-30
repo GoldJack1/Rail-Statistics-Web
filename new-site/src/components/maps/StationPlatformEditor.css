@@ -92,3 +92,49 @@
   box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55);
   cursor: grab;
 }
+
+.station-platform-editor__table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.station-platform-editor__table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.7;
+  padding: 0 4px 4px;
+}
+
+.station-platform-editor__table td {
+  padding: 3px 4px;
+  vertical-align: middle;
+}
+
+.station-platform-editor__table th:nth-child(1),
+.station-platform-editor__table td:nth-child(1) {
+  width: 5.5rem;
+}
+
+.station-platform-editor__table th:nth-child(4),
+.station-platform-editor__table td:nth-child(4) {
+  width: 4.5rem;
+}
+
+.station-platform-editor__table code {
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.station-platform-editor__row--changed code {
+  color: #ffd43b;
+}
+
+.station-platform-editor__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}

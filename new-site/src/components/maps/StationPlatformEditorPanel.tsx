@@ -7,6 +7,31 @@ import SidebarDropdownSection from '../misc/SidebarDropdownSection/SidebarDropdo
 import type { EditorPlatform } from '@/hooks/useStationPlatformEditor'
 import './StationPlatformEditor.css'
 
+/** A platform name that renames on Enter or when it loses focus. */
+function RenameCell({ value, onRename }: { value: string; onRename: (next: string) => boolean }) {
+  const [draft, setDraft] = useState(value)
+  const [seen, setSeen] = useState(value)
+  if (seen !== value) {
+    setSeen(value)
+    setDraft(value)
+  }
+  const commit = () => {
+    if (draft.trim().toUpperCase() === value) return
+    if (!onRename(draft)) setDraft(value)
+  }
+  return (
+    <TXTINPWideButton
+      value={draft}
+      onChange={setDraft}
+      onSubmit={commit}
+      onBlur={commit}
+      ariaLabel={`Platform ${value} name`}
+      maxLength={6}
+      uppercase
+    />
+  )
+}
+
 /** Sidebar section above Search: the platforms of the selected station, edited on the map. */
 export default function StationPlatformEditorPanel({
   stationName,
@@ -15,6 +40,7 @@ export default function StationPlatformEditorPanel({
   saving,
   message,
   onAdd,
+  onRename,
   onSave,
   onClose,
   onFocus,
@@ -29,6 +55,7 @@ export default function StationPlatformEditorPanel({
   saving: boolean
   message: string
   onAdd: (ref: string) => boolean
+  onRename: (from: string, to: string) => boolean
   onSave: () => void
   onClose: () => void
   onFocus: (platform: EditorPlatform) => void
@@ -75,16 +102,32 @@ export default function StationPlatformEditorPanel({
             </>
           ) : null}
         </div>
-        <ul className="station-platform-editor__list">
-          {platforms.map((item) => (
-            <li key={item.ref}>
-              <BUTWideButton type="button" width="hug" onClick={() => onFocus(item)}>
-                {`P${item.ref}${item.changed ? ' •' : ''}`}
-              </BUTWideButton>
-              <code>{item.lat.toFixed(6)}, {item.lng.toFixed(6)}</code>
-            </li>
-          ))}
-        </ul>
+        <table className="station-platform-editor__table">
+          <thead>
+            <tr>
+              <th scope="col">Platform</th>
+              <th scope="col">Latitude</th>
+              <th scope="col">Longitude</th>
+              <th scope="col"><span className="station-platform-editor__sr">Show on map</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {platforms.map((item) => (
+              <tr key={item.ref} className={item.changed ? 'station-platform-editor__row--changed' : undefined}>
+                <td>
+                  <RenameCell value={item.ref} onRename={(next) => onRename(item.ref, next)} />
+                </td>
+                <td><code>{item.lat.toFixed(6)}</code></td>
+                <td><code>{item.lng.toFixed(6)}</code></td>
+                <td>
+                  <BUTWideButton type="button" width="hug" onClick={() => onFocus(item)} ariaLabel={`Show platform ${item.ref} on the map`}>
+                    Show
+                  </BUTWideButton>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <span className="station-platform-editor__add">
           <TXTINPWideButton
             value={newRef}

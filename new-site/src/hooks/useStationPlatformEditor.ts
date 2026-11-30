@@ -6,7 +6,7 @@ import { adminIdToken } from '@/utils/adminIdToken'
 
 const WITHIN_M = 500
 
-export type EditorPlatform = { ref: string; lat: number; lng: number; changed: boolean }
+export type EditorPlatform = { ref: string; lat: number; lng: number; changed: boolean; /** The number it had when loaded, if renamed. */ was?: string }
 export type PlatformEditorStation = { name: string; latitude: number; longitude: number }
 
 function pointOf(value: unknown): { lat: number; lng: number } | null {
@@ -72,6 +72,22 @@ export function useStationPlatformEditor(station: PlatformEditorStation | null) 
     setMessage('')
   }, [])
 
+  /** Rename a platform. The old number is dropped at this station when it saves. */
+  const renamePlatform = useCallback((from: string, raw: string) => {
+    const ref = raw.trim().toUpperCase().replace(/^PLATFORM\s+/, '')
+    if (!ref || ref.length > 6 || ref === from) return false
+    let renamed = true
+    setPlatforms((list) => {
+      if (list.some((item) => item.ref === ref)) {
+        renamed = false
+        return list
+      }
+      return list.map((item) => (item.ref === from ? { ...item, ref, was: item.was ?? from, changed: true } : item))
+    })
+    setMessage(renamed ? '' : `Platform ${ref} already exists.`)
+    return renamed
+  }, [])
+
   const addPlatform = useCallback((raw: string) => {
     const ref = raw.trim().toUpperCase().replace(/^PLATFORM\s+/, '')
     if (!ref || ref.length > 6 || lat == null || lng == null) return false
@@ -100,7 +116,7 @@ export function useStationPlatformEditor(station: PlatformEditorStation | null) 
         body: JSON.stringify({
           near: [lat, lng],
           withinM: WITHIN_M,
-          stands: stands.map(({ ref, lat: pLat, lng: pLng }) => ({ ref, lat: pLat, lng: pLng })),
+          stands: stands.map(({ ref, lat: pLat, lng: pLng, was }) => ({ ref, lat: pLat, lng: pLng, ...(was ? { was } : {}) })),
         }),
       })
       const body = (await response.json().catch(() => null)) as { saved?: number; mirrored?: number; message?: string; error?: string } | null
@@ -108,7 +124,7 @@ export function useStationPlatformEditor(station: PlatformEditorStation | null) 
         setMessage(body?.message || body?.error || `Save failed (${response.status}).`)
         return
       }
-      setPlatforms((list) => list.map((item) => ({ ...item, changed: false })))
+      setPlatforms((list) => list.map((item) => ({ ...item, changed: false, was: undefined })))
       setMessage(`Saved ${body?.saved ?? stands.length} platform${stands.length === 1 ? '' : 's'}${body?.mirrored ? ' to dev and live' : ''}. Service maps pick it up within the hour.`)
     } catch {
       setMessage('Save failed. Check your connection and try again.')
@@ -118,5 +134,5 @@ export function useStationPlatformEditor(station: PlatformEditorStation | null) 
   }, [platforms, lat, lng])
 
   const open = lat != null && lng != null
-  return { platforms: open ? platforms : [], loading: open && loadedKey !== `${lat},${lng}`, saving, message: open ? message : '', movePlatform, addPlatform, save }
+  return { platforms: open ? platforms : [], loading: open && loadedKey !== `${lat},${lng}`, saving, message: open ? message : '', movePlatform, renamePlatform, addPlatform, save }
 }
