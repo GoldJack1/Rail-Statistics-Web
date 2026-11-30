@@ -503,3 +503,33 @@
         }
     }
 }
+
+/* MapLibre rail map: same minimum height as the service detail map, so the
+   sidebar's content height does not decide how tall the map is. */
+.stations-map-page.stations-page .stations-main {
+    min-height: calc(100dvh - 11rem);
+}
+
+.stations-map-page .stations-osm-map__canvas.svc-journey-map__canvas--tracks {
+    flex: 1 1 auto;
+    width: 100%;
+    height: auto;
+    max-height: none;
+    min-height: calc(100dvh - 11rem);
+}
+
+.stations-map-page .stations-osm-map__stage:fullscreen .stations-osm-map__canvas.svc-journey-map__canvas--tracks,
+.stations-map-page .stations-osm-map__stage.station-platform-editor--immersive .stations-osm-map__canvas.svc-journey-map__canvas--tracks {
+    min-height: 0;
+    height: 100%;
+}
+
+@media (max-width: 639px) {
+    .stations-map-page.stations-page .stations-main {
+        min-height: calc(100dvh - 14rem);
+    }
+
+    .stations-map-page .stations-osm-map__canvas.svc-journey-map__canvas--tracks {
+        min-height: calc(100dvh - 14rem);
+    }
+}
