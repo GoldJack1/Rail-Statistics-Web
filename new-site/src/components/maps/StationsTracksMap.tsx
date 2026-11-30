@@ -140,6 +140,10 @@ interface StationsTracksMapProps {
   onDrawCancel?: () => void
   proposals?: JunctionProposal[]
   onProposalToggle?: (id: number) => void
+  /** Admin: drawing the line across the tracks for the selected marker. */
+  gateDrawActive?: boolean
+  gateFirst?: LatLng | null
+  onGatePoint?: (lat: number, lng: number) => void
 }
 
 /**
@@ -186,6 +190,9 @@ export default function StationsTracksMap({
   onDrawCancel,
   proposals = NO_PROPOSALS,
   onProposalToggle,
+  gateDrawActive = false,
+  gateFirst = null,
+  onGatePoint,
 }: StationsTracksMapProps) {
   const stageRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -202,7 +209,7 @@ export default function StationsTracksMap({
   const dataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const userCameraRef = useRef(false)
   const fitKeyRef = useRef('')
-  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, drawActive, drawVertices, onDrawVertex, onDrawFinish, onProposalToggle })
+  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, drawActive, drawVertices, onDrawVertex, onDrawFinish, onProposalToggle, gateDrawActive, onGatePoint })
   const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map())
   const platformMoveRef = useRef(onPlatformMove)
   const stationMoveRef = useRef(onStationMove)
@@ -212,11 +219,12 @@ export default function StationsTracksMap({
   const drawDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const drawPointsRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const proposalDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
+  const gateDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const viewModeRef = useRef(viewMode)
   const viewTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, drawActive, drawVertices, onDrawVertex, onDrawFinish, onProposalToggle }
+    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, drawActive, drawVertices, onDrawVertex, onDrawFinish, onProposalToggle, gateDrawActive, onGatePoint }
     platformMoveRef.current = onPlatformMove
     stationMoveRef.current = onStationMove
   })
@@ -341,6 +349,9 @@ export default function StationsTracksMap({
       instance.addSource('draw-area', { type: 'geojson', data: drawDataRef.current })
       instance.addSource('draw-points', { type: 'geojson', data: drawPointsRef.current })
       instance.addSource('proposals', { type: 'geojson', data: proposalDataRef.current })
+      instance.addSource('gates', { type: 'geojson', data: gateDataRef.current })
+      instance.addLayer({ id: 'gate-line', type: 'line', source: 'gates', paint: { 'line-color': '#ff922b', 'line-width': ['case', ['get', 'selected'], 4, 2], 'line-opacity': ['case', ['get', 'selected'], 1, 0.6] } })
+      instance.addLayer({ id: 'gate-ends', type: 'circle', source: 'gates', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-stroke-width': 2, 'circle-stroke-color': '#ff922b' } })
       instance.addLayer({ id: 'draw-fill', type: 'fill', source: 'draw-area', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#4dabf7', 'fill-opacity': 0.15 } })
       instance.addLayer({ id: 'draw-line', type: 'line', source: 'draw-area', paint: { 'line-color': '#4dabf7', 'line-width': 2, 'line-dasharray': [2, 2] } })
       instance.addLayer({ id: 'draw-points', type: 'circle', source: 'draw-points', paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-stroke-width': 2, 'circle-stroke-color': '#1c7ed6' } })
@@ -373,6 +384,10 @@ export default function StationsTracksMap({
         if (current.addMarkerMode && current.onAddMarkerAt) {
           current.onAddMarkerAt(event.lngLat.lat, event.lngLat.lng)
           current.onAddMarkerModeChange?.(false)
+          return
+        }
+        if (current.gateDrawActive) {
+          current.onGatePoint?.(event.lngLat.lat, event.lngLat.lng)
           return
         }
         if (current.drawActive) {
@@ -432,7 +447,7 @@ export default function StationsTracksMap({
       const layer = markersMode ? 'live-hit' : 'stations-hit'
       if (!instance.getLayer(layer)) return
       const over = instance.queryRenderedFeatures(event.point, { layers: [layer] }).length > 0
-      instance.getCanvas().style.cursor = (markersMode ? handlers.current.addMarkerMode || handlers.current.drawActive : handlers.current.addStationMode) ? 'crosshair' : over ? 'pointer' : ''
+      instance.getCanvas().style.cursor = (markersMode ? handlers.current.addMarkerMode || handlers.current.drawActive || handlers.current.gateDrawActive : handlers.current.addStationMode) ? 'crosshair' : over ? 'pointer' : ''
     })
     instance.on('moveend', (event) => {
       if (handlers.current.viewMode === 'markers') {
@@ -585,6 +600,28 @@ export default function StationsTracksMap({
       instance.doubleClickZoom.enable()
     }
   }, [map, drawActive, onDrawCancel])
+
+  useEffect(() => {
+    const features: GeoJSON.Feature[] = []
+    for (const marker of liveMarkers) {
+      if (!marker.gate) continue
+      const [a, b] = marker.gate
+      features.push({
+        type: 'Feature',
+        properties: { selected: marker.id === selectedMarkerId },
+        geometry: { type: 'LineString', coordinates: [[a[1], a[0]], [b[1], b[0]]] },
+      })
+    }
+    if (gateFirst) {
+      features.push({
+        type: 'Feature',
+        properties: { selected: true },
+        geometry: { type: 'Point', coordinates: [gateFirst[1], gateFirst[0]] },
+      })
+    }
+    gateDataRef.current = { type: 'FeatureCollection', features }
+    ;(mapRef.current?.getSource('gates') as GeoJSONSource | undefined)?.setData(gateDataRef.current)
+  }, [liveMarkers, selectedMarkerId, gateFirst, map])
 
   useEffect(() => {
     liveDataRef.current = liveCollection

@@ -44,6 +44,7 @@ export default function LiveMarkersPanel({
   onRemove,
   onDiscard,
   detect,
+  gate,
 }: {
   view: AdminMapView
   onViewChange: (view: AdminMapView) => void
@@ -62,6 +63,13 @@ export default function LiveMarkersPanel({
   onSave: () => void
   onRemove: () => void
   onDiscard: (id: string) => void
+  gate: {
+    drawing: boolean
+    waitingForSecond: boolean
+    onDraw: () => void
+    onCancel: () => void
+    onClear: () => void
+  }
   detect: {
     drawing: boolean
     vertexCount: number
@@ -216,6 +224,26 @@ export default function LiveMarkersPanel({
                   ))}
                 </span>
                 <code>{selected.lat.toFixed(6)}, {selected.lng.toFixed(6)}</code>
+                <strong>Line across the tracks</strong>
+                <span className="station-platform-editor__hint">
+                  {gate.drawing
+                    ? gate.waitingForSecond
+                      ? 'Click the other side of the tracks to finish the line. Esc cancels.'
+                      : 'Click one side of the tracks to start the line. Esc cancels.'
+                    : selected.gate
+                      ? 'Set. On a service map this marker is drawn where the route crosses the line, so it sits on the track the train takes.'
+                      : 'Draw a line across the tracks and the marker is drawn where each route crosses it, on the track the train takes.'}
+                </span>
+                <span className="station-platform-editor__actions">
+                  {gate.drawing ? (
+                    <BUTWideButton type="button" width="fill" onClick={gate.onCancel}>Cancel line</BUTWideButton>
+                  ) : (
+                    <BUTWideButton type="button" width="fill" onClick={gate.onDraw} disabled={selected.source === 'custom' && !(selected.isNew && Boolean(selected.tiploc))}>
+                      {selected.gate ? 'Redraw line' : 'Draw line'}
+                    </BUTWideButton>
+                  )}
+                  {selected.gate && !gate.drawing ? <BUTWideButton type="button" width="fill" onClick={gate.onClear}>Clear line</BUTWideButton> : null}
+                </span>
                 <span className="station-platform-editor__actions">
                   <BUTWideButton type="button" width="fill" onClick={onSave} disabled={saving || !selected.changed}>
                     {saving ? 'Saving…' : 'Save'}

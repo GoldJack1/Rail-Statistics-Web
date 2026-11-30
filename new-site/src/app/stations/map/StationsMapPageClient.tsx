@@ -107,6 +107,31 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const [addMarkerMode, setAddMarkerMode] = useState(false)
   const liveMarkers = useLiveMarkers()
   const junctionDetect = useJunctionDetect(liveMarkers.refresh)
+  const [gateDrawing, setGateDrawing] = useState(false)
+  const [gateFirst, setGateFirst] = useState<[number, number] | null>(null)
+  const selectedMarkerId = liveMarkers.selectedId
+  const cancelGate = useCallback(() => {
+    setGateDrawing(false)
+    setGateFirst(null)
+  }, [])
+  useEffect(() => {
+    if (!gateDrawing) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') cancelGate()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [gateDrawing, cancelGate])
+  const addGatePoint = useCallback((lat: number, lng: number) => {
+    if (!selectedMarkerId) return
+    if (!gateFirst) {
+      setGateFirst([lat, lng])
+      return
+    }
+    liveMarkers.edit(selectedMarkerId, { gate: [gateFirst, [lat, lng]] })
+    setGateDrawing(false)
+    setGateFirst(null)
+  }, [gateFirst, selectedMarkerId, liveMarkers])
   const [markerKinds, setMarkerKinds] = useState<Record<LiveMarkerKind, boolean>>({ station: true, junction: true, signal: true, other: true })
   const markerKindCounts = useMemo(() => {
     const counts: Record<LiveMarkerKind, number> = { station: 0, junction: 0, signal: 0, other: 0 }
@@ -124,7 +149,16 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const [stationDetailsLoading, setStationDetailsLoading] = useState(false)
   const [mapFitNonce, setMapFitNonce] = useState(0)
   const [sidebarVisible, setSidebarVisible] = useState(true)
-  const sidebarResize = useResizableSidebar('rs.stations-map.sidebar-width')
+  const {
+    containerRef: sidebarContainerRef,
+    width: sidebarWidth,
+    dragging: sidebarDragging,
+    onPointerDown: onSidebarResizeDown,
+    onKeyDown: onSidebarResizeKey,
+    reset: resetSidebarWidth,
+    min: sidebarMinWidth,
+    max: sidebarMaxWidth,
+  } = useResizableSidebar('rs.stations-map.sidebar-width')
   useMapPageChromeScrollSnap(true)
 
   const {
@@ -495,16 +529,16 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
         </div>
       </div>
       <div
-        ref={sidebarResize.containerRef}
+        ref={sidebarContainerRef}
         className={[
           'stations-content',
           'stations-map-page__content',
           sidebarVisible ? '' : 'stations-content--sidebar-collapsed',
-          sidebarResize.dragging ? 'stations-content--resizing' : '',
+          sidebarDragging ? 'stations-content--resizing' : '',
         ]
           .filter(Boolean)
           .join(' ')}
-        style={{ '--stations-map-sidebar-width': `${sidebarResize.width}px` } as React.CSSProperties}
+        style={{ '--stations-map-sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
       >
         {sidebarVisible ? (
           <div
@@ -512,14 +546,14 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize side panel"
-            aria-valuemin={sidebarResize.min}
-            aria-valuemax={sidebarResize.max}
-            aria-valuenow={sidebarResize.width}
+            aria-valuemin={sidebarMinWidth}
+            aria-valuemax={sidebarMaxWidth}
+            aria-valuenow={sidebarWidth}
             tabIndex={0}
             title="Drag to resize. Double-click to reset."
-            onPointerDown={sidebarResize.onPointerDown}
-            onKeyDown={sidebarResize.onKeyDown}
-            onDoubleClick={sidebarResize.reset}
+            onPointerDown={onSidebarResizeDown}
+            onKeyDown={onSidebarResizeKey}
+            onDoubleClick={resetSidebarWidth}
           />
         ) : null}
         <StationsBrowseSidebar
@@ -607,6 +641,20 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                   onSave={liveMarkers.saveSelected}
                   onRemove={liveMarkers.removeSelected}
                   onDiscard={liveMarkers.discard}
+                  gate={{
+                    drawing: gateDrawing,
+                    waitingForSecond: gateFirst !== null,
+                    onDraw: () => {
+                      junctionDetect.cancel()
+                      setAddMarkerMode(false)
+                      setGateFirst(null)
+                      setGateDrawing(true)
+                    },
+                    onCancel: cancelGate,
+                    onClear: () => {
+                      if (liveMarkers.selectedId) liveMarkers.edit(liveMarkers.selectedId, { gate: null })
+                    },
+                  }}
                   detect={{
                     drawing: junctionDetect.drawing,
                     vertexCount: junctionDetect.vertices.length,
@@ -726,6 +774,9 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 onMarkerMove={(id, at) => liveMarkers.edit(id, at)}
                 onViewportChange={liveMarkers.load}
                 addMarkerMode={addMarkerMode}
+                gateDrawActive={gateDrawing}
+                gateFirst={gateFirst}
+                onGatePoint={addGatePoint}
                 drawActive={junctionDetect.drawing}
                 drawVertices={junctionDetect.vertices}
                 onDrawVertex={junctionDetect.addVertex}

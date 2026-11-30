@@ -15,6 +15,7 @@ import { copyFileSync, existsSync, readFileSync, renameSync, statSync, writeFile
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { osgbToWgs84, wgs84ToOsgb } from "./osgb.js";
+import { readGate } from "./gate-crossing.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PATH = () => process.env.MARKER_OVERRIDES_PATH || join(HERE, "../config/marker-overrides.json");
@@ -52,6 +53,18 @@ export function overridesForSite() {
     if (Number.isFinite(point.lat) && Number.isFinite(point.lng)) out[id] = [point.lat, point.lng];
   }
   return out;
+}
+
+/** `{ TIPLOC: gate }` for every override with a line across the tracks, and a stamp that changes when the file does. */
+export function gatesForRoute() {
+  const { points } = readBody();
+  const gates = {};
+  for (const [id, point] of Object.entries(points)) {
+    if (point.custom) continue;
+    const gate = readGate(point.gate);
+    if (gate) gates[id] = gate;
+  }
+  return { gates, revision: cache.stamp };
 }
 
 /**
@@ -108,6 +121,7 @@ export function listMarkers(catalog, { west, south, east, north, limit = 3000 })
         name: point.name || imported.name,
         kind: point.kind || imported.kind,
         source: "override",
+        ...(readGate(point.gate) ? { gate: readGate(point.gate) } : {}),
         importedLat: imported.lat,
         importedLng: imported.lng,
       });
@@ -119,6 +133,7 @@ export function listMarkers(catalog, { west, south, east, north, limit = 3000 })
         name: point.name || "",
         kind: point.kind || "other",
         source: point.custom ? "custom" : "override",
+        ...(readGate(point.gate) ? { gate: readGate(point.gate) } : {}),
       });
     }
   }
@@ -177,6 +192,15 @@ export function saveMarkers(input) {
     const keptKind = kind || existing?.kind;
     if (keptKind) entry.kind = keptKind;
     if (custom || existing?.custom) entry.custom = true;
+    if (raw?.gate === null) {
+      /* A null gate clears the line. */
+    } else if (raw?.gate !== undefined) {
+      const gate = readGate(raw.gate);
+      if (!gate) return { error: "a line across the tracks needs two points 5 to 600 m apart" };
+      entry.gate = gate.map(([gLat, gLng]) => [Number(gLat.toFixed(6)), Number(gLng.toFixed(6))]);
+    } else if (existing?.gate) {
+      entry.gate = existing.gate;
+    }
     next.points[id] = entry;
     saved.push(id);
   }

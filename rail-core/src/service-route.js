@@ -13,6 +13,8 @@
  * service (`RAIL_ROUTE_URL`).
  */
 import { platformCoordsFor } from "./quai-platforms.js";
+import { gateCrossing } from "./gate-crossing.js";
+import { gatesForRoute } from "./marker-overrides.js";
 import { readPlatformRules } from "./platform-rules.js";
 
 const QUERY_READ_ONLY = /^(1|true|yes)$/i.test(String(process.env.QUERY_READ_ONLY || "").trim());
@@ -931,7 +933,7 @@ function snapToPath(point, path, maxM) {
  * Where each marker is drawn: the junction pin, the stopping mark, a
  * terminal's buffer, the routed point, the platform, then the line itself.
  */
-function markerPoints(mapped, platformAt, marks, path) {
+function markerPoints(mapped, platformAt, marks, path, gates = {}) {
   const placeOnTrack = Boolean(path && path.length > mapped.length + 2);
   const first = mapped[0]?.index;
   const last = mapped[mapped.length - 1]?.index;
@@ -947,7 +949,11 @@ function markerPoints(mapped, platformAt, marks, path) {
         : terminal && place?.bay
           ? place.bay
           : marks[id] ?? place ?? (placeOnTrack ? snapToPath(stop, path, 250) : stop);
-    markers[id] = [at.lat, at.lng];
+    // A line drawn across the tracks at a junction: the dot sits where this route crosses it.
+    const gate = stop.tpl ? gates[String(stop.tpl).toUpperCase()] : null;
+    const crossing = gate && path ? gateCrossing(path, gate, stop) : null;
+    const spot = crossing ?? at;
+    markers[id] = [spot.lat, spot.lng];
   }
   return markers;
 }
@@ -977,7 +983,7 @@ export async function serviceRoute(body, options = {}) {
   if (!stops) return null;
   if (options.route || options.platforms || options.rules) return drawService(body, stops, options, null);
   // The same service is opened by many people and reopened often. Its answer is kept.
-  const keyFor = (draft) => JSON.stringify([RAIL_ROUTE_REV, draft, String(body?.toc || ""), stops]);
+  const keyFor = (draft) => JSON.stringify([RAIL_ROUTE_REV, draft, String(body?.toc || ""), stops, gatesForRoute().revision]);
   const cacheKey = keyFor(body?.draft === true);
   const hit = answers.get(cacheKey);
   if (hit && Date.now() - hit.at < ROUTE_CACHE_MS) return hit.answer;
@@ -1048,7 +1054,7 @@ async function drawService(body, stops, options, cacheKey) {
     booked,
     platforms: wire,
     marks,
-    markers: markerPoints(mapped, platformAt, stopMarks, path),
+    markers: markerPoints(mapped, platformAt, stopMarks, path, gatesForRoute().gates),
     revision: RAIL_ROUTE_REV,
   };
   if (cacheKey && answer.path) {

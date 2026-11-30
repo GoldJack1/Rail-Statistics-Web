@@ -66,3 +66,19 @@ test("imported points are told apart by name", async () => {
   assert.equal(kindOf("", "Barry Down Goods Loop"), "other");
   assert.equal(kindOf("", "Signalman Road Depot"), "other");
 });
+
+test("a line across the tracks is saved, kept through an edit and cleared with null", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "markers-gate-"));
+  const file = join(dir, "overrides.json");
+  process.env.MARKER_OVERRIDES_PATH = file;
+  delete process.env.MARKER_OVERRIDES_MIRROR_PATHS;
+  const mod = await import(`./marker-overrides.js?gate=${Date.now()}`);
+  const gate = [[51.5, -0.1002], [51.5, -0.0998]];
+  assert.equal(mod.saveMarkers({ points: [{ id: "LEEDSEJ", lat: 51.5, lng: -0.1, gate: [[51.5, -0.1], [51.6, -0.1]] }] }).error, "a line across the tracks needs two points 5 to 600 m apart");
+  assert.equal(mod.saveMarkers({ points: [{ id: "LEEDSEJ", lat: 51.5, lng: -0.1, gate }] }).ok, true);
+  assert.deepEqual(mod.gatesForRoute().gates.LEEDSEJ, gate);
+  mod.saveMarkers({ points: [{ id: "LEEDSEJ", lat: 51.5001, lng: -0.1, name: "Leeds East" }] });
+  assert.deepEqual(mod.gatesForRoute().gates.LEEDSEJ, gate);
+  mod.saveMarkers({ points: [{ id: "LEEDSEJ", lat: 51.5001, lng: -0.1, gate: null }] });
+  assert.deepEqual(mod.gatesForRoute().gates, {});
+});
