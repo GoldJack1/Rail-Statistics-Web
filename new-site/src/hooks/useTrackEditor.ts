@@ -15,6 +15,8 @@ export type TrackLine = {
   points: TrackPoint[]
   hidden?: boolean
   name?: string
+  /** TIPLOCs this line is limited to: only services calling at one of them use it. Empty means every service. */
+  only?: string[]
   /** Moved or reshaped here and not saved yet. */
   changed?: boolean
   /** Drawn here and not saved yet. `id` is a temporary key until it saves. */
@@ -139,6 +141,17 @@ export function useTrackEditor() {
     setTool('move')
   }, [])
 
+  const setOnly = useCallback((id: string, text: string) => {
+    const only = text.split(/[\s,]+/).map((item) => item.trim().toUpperCase()).filter(Boolean).slice(0, 8)
+    setLines((all) => {
+      const current = all[id]
+      if (!current) return all
+      const updated: TrackLine = { ...current, only, changed: true }
+      unsaved.current[id] = updated
+      return { ...all, [id]: updated }
+    })
+  }, [])
+
   const startDraw = useCallback(() => {
     setSelectedId(null)
     setTool('move')
@@ -242,9 +255,9 @@ export function useTrackEditor() {
     const joins = [...moved, ...fromEnds.filter((join) => !moved.some((m) => m.id === join.id))]
     const note = joins.length ? ` (${joins.length} joined line${joins.length === 1 ? '' : 's'} kept with it)` : ''
     if (line.isNew) {
-      await run({ add: [{ points: line.points, name: line.name }], ...(joins.length ? { edit: joins } : {}) }, `Track added${note}`, clear)
+      await run({ add: [{ points: line.points, name: line.name, only: line.only }], ...(joins.length ? { edit: joins } : {}) }, `Track added${note}`, clear)
     } else {
-      await run({ edit: [{ id: line.id, points: line.points }, ...joins] }, `Track saved${note}`, clear)
+      await run({ edit: [{ id: line.id, points: line.points, ...(line.only ? { only: line.only.length ? line.only : null } : {}) }, ...joins] }, `Track saved${note}`, clear)
     }
   }, [lines, selectedId, run])
 
@@ -296,6 +309,7 @@ export function useTrackEditor() {
     setPoints,
     moveLinked,
     setName,
+    setOnly,
     startDraw,
     cancelDraw,
     addDraftPoint,

@@ -27,6 +27,7 @@ export default function TrackEditorPanel({
   onUndoDraw,
   onCancelDraw,
   onName,
+  onOnly,
   onSave,
   onUndo,
   onHide,
@@ -47,6 +48,7 @@ export default function TrackEditorPanel({
   onUndoDraw: () => void
   onCancelDraw: () => void
   onName: (id: string, name: string) => void
+  onOnly: (id: string, text: string) => void
   onSave: () => void
   onUndo: () => void
   onHide: () => void
@@ -92,6 +94,14 @@ export default function TrackEditorPanel({
               maxLength={80}
             />
           ) : null}
+          <TXTINPWideButton
+            value={(selected.only ?? []).join(', ')}
+            onChange={(value) => onOnly(selected.id, value)}
+            placeholder="Only for services calling at (TIPLOC)"
+            ariaLabel="Limit this track to services calling at these TIPLOCs"
+            maxLength={120}
+            uppercase
+          />
           <div className="lm-seg lm-seg--small" role="group" aria-label="Edit tool">
             <button type="button" aria-pressed={tool === 'move'} onClick={() => onTool('move')}>Move</button>
             <button type="button" aria-pressed={tool === 'add'} onClick={() => onTool('add')}>Add point</button>

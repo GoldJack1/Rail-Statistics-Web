@@ -302,24 +302,14 @@ describe('tracks dark style', () => {
     expect(String((live.sources.live as { tiles?: string[] }).tiles?.[0])).toContain('MODIS_Terra')
     const railway = tracksMapStyle('railway')
     expect(String((railway.sources['orm-high'] as { tiles?: string[] }).tiles?.[0])).toContain('smoothorm://railway_line_high')
-    const tracks = railway.layers?.find((layer) => layer.id === 'orm-tracks')
-    expect(tracks && 'filter' in tracks && tracks.filter).toEqual([
-      'all',
-      ['in', ['get', 'feature'], ['literal', ['rail', 'light_rail', 'tram', 'subway', 'narrow_gauge', 'funicular', 'miniature']]],
-      ['==', ['coalesce', ['get', 'state'], 'present'], 'present'],
-    ])
-    expect(railway.layers?.some((layer) => layer.id === 'orm-tracks')).toBe(true)
+    // The ordinary track is our own geometry now. Only the Supertram still comes from OpenRailwayMap.
+    expect(railway.layers?.some((layer) => layer.id === 'orm-tracks' || layer.id === 'orm-tracks-low')).toBe(false)
+    expect(railway.layers?.some((layer) => layer.id === 'orm-supertram')).toBe(true)
+    expect(railway.sources['orm-low']).toBeUndefined()
     expect(railway.layers?.some((layer) => layer.id === 'earth')).toBe(true)
     const darkRails = tracksMapStyle('dark', true)
-    const darkInk = darkRails.layers?.find((layer) => layer.id === 'orm-tracks')
-    expect(darkInk && 'paint' in darkInk && darkInk.paint).toMatchObject({
-      'line-color': ['case', ['in', ['get', 'feature'], ['literal', ['light_rail', 'tram', 'subway']]], '#5ec269', '#cccccc'],
-    })
-    const dayRails = tracksMapStyle('detailed', true)
-    const dayInk = dayRails.layers?.find((layer) => layer.id === 'orm-tracks')
-    expect(dayInk && 'paint' in dayInk && dayInk.paint).toMatchObject({
-      'line-color': ['case', ['in', ['get', 'feature'], ['literal', ['light_rail', 'tram', 'subway']]], '#5ec269', '#000000'],
-    })
+    expect(darkRails.layers?.some((layer) => layer.id === 'orm-tracks')).toBe(false)
+    expect(darkRails.layers?.some((layer) => layer.id === 'orm-supertram')).toBe(true)
     expect(tracksMapStyle('detailed').layers?.some((layer) => layer.id === 'orm-tracks')).toBe(false)
   })
 })

@@ -691,6 +691,7 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                       onUndoDraw={trackEditor.undoDraftPoint}
                       onCancelDraw={trackEditor.cancelDraw}
                       onName={trackEditor.setName}
+                      onOnly={trackEditor.setOnly}
                       onSave={() => void trackEditor.saveSelected()}
                       onUndo={() => {
                         if (trackEditor.selectedId) trackEditor.discard(trackEditor.selectedId)

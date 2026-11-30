@@ -87,6 +87,15 @@ function listCacheControl(request: NextRequest, pathSegments: string[]): string 
       : 'public, s-maxage=86400, stale-while-revalidate=86400'
   }
   if (kind === 'window' || kind === 'health') return 'public, s-maxage=30, stale-while-revalidate=60'
+  // Our rail geometry is about 10 MB. A request for a named revision never changes, so it is kept; one
+  // without a revision (the overrides answer was missing) is short, so a stale copy cannot stick.
+  if (kind === 'track-network') {
+    const rev = request.nextUrl.searchParams.get('rev') || ''
+    return rev && rev !== '0'
+      ? 'public, max-age=86400, s-maxage=86400, immutable'
+      : 'public, s-maxage=30, stale-while-revalidate=30'
+  }
+  if (kind === 'track-overrides') return 'public, s-maxage=20, stale-while-revalidate=20'
   if (kind === 'platform-rules') return 'public, s-maxage=60, stale-while-revalidate=60'
   if (kind === 'history' && sub === 'dates') return 'public, s-maxage=60, stale-while-revalidate=300'
   if (kind === 'units' && (sub === 'catalog' || sub === 'fleets' || sub === 'days')) {
