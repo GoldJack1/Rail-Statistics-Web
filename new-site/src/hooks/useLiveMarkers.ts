@@ -18,6 +18,8 @@ export type LiveMarker = {
   importedLng?: number
   /** A line across the tracks: the marker is drawn where each route crosses it. */
   gate?: Array<[number, number]> | null
+  /** Points a train through this TIPLOC must run through: the crossovers it takes. */
+  via?: Array<[number, number]> | null
   /** Edited here and not saved yet. */
   changed?: boolean
   /** Placed here and not saved yet. `id` is a temporary key until it saves. */
@@ -132,8 +134,8 @@ export function useLiveMarkers() {
     try {
       const tiploc = marker.isNew ? (marker.tiploc || '').trim().toUpperCase() : ''
       const point = marker.isNew
-        ? { id: tiploc || undefined, custom: !tiploc, lat: marker.lat, lng: marker.lng, name: marker.name, kind: marker.kind, gate: marker.gate }
-        : { id: marker.id, lat: marker.lat, lng: marker.lng, name: marker.name, kind: marker.kind, custom: marker.source === 'custom', gate: marker.gate }
+        ? { id: tiploc || undefined, custom: !tiploc, lat: marker.lat, lng: marker.lng, name: marker.name, kind: marker.kind, gate: marker.gate, via: marker.via }
+        : { id: marker.id, lat: marker.lat, lng: marker.lng, name: marker.name, kind: marker.kind, custom: marker.source === 'custom', gate: marker.gate, via: marker.via }
       const { response, body } = await post({ points: [point] })
       if (!response.ok) {
         setMessage(body?.message || body?.error || `Save failed (${response.status}).`)

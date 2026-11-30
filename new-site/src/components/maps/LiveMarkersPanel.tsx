@@ -41,6 +41,7 @@ export default function LiveMarkersPanel({
   onDiscard,
   gate,
   trackContent,
+  via,
 }: {
   view: AdminMapView
   onViewChange: (view: AdminMapView) => void
@@ -61,6 +62,14 @@ export default function LiveMarkersPanel({
   onDiscard: (id: string) => void
   /** The track editor's controls, shown when the view is Track. */
   trackContent?: React.ReactNode
+  via: {
+    drawing: boolean
+    pointCount: number
+    onDraw: () => void
+    onFinish: () => void
+    onCancel: () => void
+    onClear: () => void
+  }
   gate: {
     drawing: boolean
     pointCount: number
@@ -182,6 +191,30 @@ export default function LiveMarkersPanel({
                     Click along the line you want ({gate.pointCount} point{gate.pointCount === 1 ? '' : 's'}). Enter or Done finishes, Esc cancels.
                   </span>
                 ) : null}
+
+                <div className="lm-row">
+                  <span>Trains run through</span>
+                  {via.drawing ? (
+                    <span className="lm-inline">
+                      <button type="button" className="lm-btn lm-btn--primary" onClick={via.onFinish} disabled={via.pointCount < 1}>Done</button>
+                      <button type="button" className="lm-btn" onClick={via.onCancel}>Cancel</button>
+                    </span>
+                  ) : (
+                    <span className="lm-inline">
+                      <button type="button" className="lm-btn" onClick={via.onDraw} disabled={!canDraw}>
+                        {selected.via ? 'Redo' : 'Set points'}
+                      </button>
+                      {selected.via ? <button type="button" className="lm-btn" onClick={via.onClear}>Clear</button> : null}
+                    </span>
+                  )}
+                </div>
+                <span className="lm-muted">
+                  {via.drawing
+                    ? `Click the crossovers a train takes here, one point on each (${via.pointCount} placed). Enter or Done finishes, Esc cancels.`
+                    : selected.via
+                      ? `${selected.via.length} point${selected.via.length === 1 ? '' : 's'}. Any service through this junction is routed through them, whichever way it runs. Drag a numbered point to move it.`
+                      : 'Place the crossovers a train takes at this junction, and every service through it is routed that way.'}
+                </span>
 
                 <div className="lm-actions">
                   <button type="button" className="lm-btn lm-btn--primary" onClick={onSave} disabled={saving || !selected.changed}>

@@ -110,6 +110,8 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const liveMarkers = useLiveMarkers()
   const trackEditor = useTrackEditor()
   const [gateDrawing, setGateDrawing] = useState(false)
+  const [viaDrawing, setViaDrawing] = useState(false)
+  const [viaDraft, setViaDraft] = useState<Array<[number, number]>>([])
   const [gateDraft, setGateDraft] = useState<Array<[number, number]>>([])
   const selectedMarkerId = liveMarkers.selectedId
   const cancelGate = useCallback(() => {
@@ -142,6 +144,25 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [trackDrawing, cancelTrackDraw, finishTrackDraw])
+  const cancelVia = useCallback(() => {
+    setViaDrawing(false)
+    setViaDraft([])
+  }, [])
+  const finishVia = useCallback(() => {
+    if (!selectedMarkerId || viaDraft.length < 1) return
+    liveMarkers.edit(selectedMarkerId, { via: viaDraft })
+    setViaDrawing(false)
+    setViaDraft([])
+  }, [viaDraft, selectedMarkerId, liveMarkers])
+  useEffect(() => {
+    if (!viaDrawing) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') cancelVia()
+      if (event.key === 'Enter') finishVia()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [viaDrawing, cancelVia, finishVia])
   const addGatePoint = useCallback((lat: number, lng: number) => {
     setGateDraft((list) => (list.length >= GATE_MAX_POINTS ? list : [...list, [lat, lng]]))
   }, [])
@@ -679,6 +700,21 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                       onRemove={() => void trackEditor.removeSelected()}
                     />
                   }
+                  via={{
+                    drawing: viaDrawing,
+                    pointCount: viaDraft.length,
+                    onDraw: () => {
+                      cancelGate()
+                      setAddMarkerMode(false)
+                      setViaDraft([])
+                      setViaDrawing(true)
+                    },
+                    onFinish: finishVia,
+                    onCancel: cancelVia,
+                    onClear: () => {
+                      if (liveMarkers.selectedId) liveMarkers.edit(liveMarkers.selectedId, { via: null })
+                    },
+                  }}
                   gate={{
                     drawing: gateDrawing,
                     pointCount: gateDraft.length,
@@ -809,6 +845,16 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 trackDraft={trackEditor.draft}
                 onTrackDrawPoint={trackEditor.addDraftPoint}
                 addMarkerMode={addMarkerMode}
+                viaDrawActive={viaDrawing}
+                viaDraft={viaDraft}
+                onViaPoint={(lat, lng) => setViaDraft((list) => (list.length >= 8 ? list : [...list, [lat, lng]]))}
+                onViaPointMove={(index, at) => {
+                  const marker = liveMarkers.markers.find((item) => item.id === liveMarkers.selectedId)
+                  if (!marker?.via) return
+                  const via = marker.via.map((point) => [...point] as [number, number])
+                  via[index] = [at.lat, at.lng]
+                  liveMarkers.edit(marker.id, { via })
+                }}
                 gateDrawActive={gateDrawing}
                 gateDraft={gateDraft}
                 onGatePoint={addGatePoint}

@@ -82,3 +82,18 @@ test("a line across the tracks is saved, kept through an edit and cleared with n
   mod.saveMarkers({ points: [{ id: "LEEDSEJ", lat: 51.5001, lng: -0.1, gate: null }] });
   assert.deepEqual(mod.gatesForRoute().gates, {});
 });
+
+test("route-through points are saved, kept through an edit, and cleared with null", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "markers-via-"));
+  process.env.MARKER_OVERRIDES_PATH = join(dir, "overrides.json");
+  delete process.env.MARKER_OVERRIDES_MIRROR_PATHS;
+  const mod = await import(`./marker-overrides.js?via=${Date.now()}`);
+  const via = [[53.7955, -1.5585], [53.7951, -1.5571]];
+  assert.equal(mod.saveMarkers({ points: [{ id: "COPLHLW", lat: 53.795, lng: -1.557, via: [] }] }).error, "route-through points need 1 to 8 points inside Great Britain");
+  assert.equal(mod.saveMarkers({ points: [{ id: "COPLHLW", lat: 53.795, lng: -1.557, via }] }).ok, true);
+  assert.deepEqual(mod.viasForRoute().COPLHLW, via);
+  mod.saveMarkers({ points: [{ id: "COPLHLW", lat: 53.7951, lng: -1.557, name: "Copley Hill West" }] });
+  assert.deepEqual(mod.viasForRoute().COPLHLW, via);
+  mod.saveMarkers({ points: [{ id: "COPLHLW", lat: 53.7951, lng: -1.557, via: null }] });
+  assert.deepEqual(mod.viasForRoute(), {});
+});

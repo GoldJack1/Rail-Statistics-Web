@@ -357,3 +357,20 @@
   background: rgba(255, 212, 59, 0.45);
   cursor: copy;
 }
+
+.via-handle {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: #ae3ec9;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: grab;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+}

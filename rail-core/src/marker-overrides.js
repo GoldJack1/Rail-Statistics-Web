@@ -55,6 +55,34 @@ export function overridesForSite() {
   return out;
 }
 
+/**
+ * Waypoints a train through a TIPLOC must run through, as `[lat, lng]`: the crossovers it takes there.
+ * Between 1 and 8 points inside Great Britain, or null.
+ */
+export function readVia(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 8) return null;
+  const points = [];
+  for (const point of value) {
+    const lat = Number(point?.[0]);
+    const lng = Number(point?.[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !wgs84ToOsgb(lat, lng)) return null;
+    points.push([Number(lat.toFixed(6)), Number(lng.toFixed(6))]);
+  }
+  return points;
+}
+
+/** `{ TIPLOC: [[lat, lng], …] }` for every override that sends trains through points. */
+export function viasForRoute() {
+  const { points } = readBody();
+  const vias = {};
+  for (const [id, point] of Object.entries(points)) {
+    if (point.custom) continue;
+    const via = readVia(point.via);
+    if (via) vias[id] = via;
+  }
+  return vias;
+}
+
 /** `{ TIPLOC: gate }` for every override with a line across the tracks, and a stamp that changes when the file does. */
 export function gatesForRoute() {
   const { points } = readBody();
@@ -122,6 +150,7 @@ export function listMarkers(catalog, { west, south, east, north, limit = 3000 })
         kind: point.kind || imported.kind,
         source: "override",
         ...(readGate(point.gate) ? { gate: readGate(point.gate) } : {}),
+        ...(readVia(point.via) ? { via: readVia(point.via) } : {}),
         importedLat: imported.lat,
         importedLng: imported.lng,
       });
@@ -134,6 +163,7 @@ export function listMarkers(catalog, { west, south, east, north, limit = 3000 })
         kind: point.kind || "other",
         source: point.custom ? "custom" : "override",
         ...(readGate(point.gate) ? { gate: readGate(point.gate) } : {}),
+        ...(readVia(point.via) ? { via: readVia(point.via) } : {}),
       });
     }
   }
@@ -200,6 +230,15 @@ export function saveMarkers(input) {
       entry.gate = gate.map(([gLat, gLng]) => [Number(gLat.toFixed(6)), Number(gLng.toFixed(6))]);
     } else if (existing?.gate) {
       entry.gate = existing.gate;
+    }
+    if (raw?.via === null) {
+      /* A null via clears the waypoints. */
+    } else if (raw?.via !== undefined) {
+      const via = readVia(raw.via);
+      if (!via) return { error: "route-through points need 1 to 8 points inside Great Britain" };
+      entry.via = via;
+    } else if (existing?.via) {
+      entry.via = existing.via;
     }
     next.points[id] = entry;
     saved.push(id);

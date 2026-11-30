@@ -153,6 +153,11 @@ interface StationsTracksMapProps {
   onTrackDraftRemove?: (index: number) => void
   trackDraft?: TrackPoint[]
   onTrackDrawPoint?: (lat: number, lng: number) => void
+  /** Admin: placing the points a train through the selected junction runs through. */
+  viaDrawActive?: boolean
+  viaDraft?: LatLng[]
+  onViaPoint?: (lat: number, lng: number) => void
+  onViaPointMove?: (index: number, at: { lat: number; lng: number }) => void
   /** Admin: drawing the line across the tracks for the selected marker. */
   gateDrawActive?: boolean
   gateDraft?: LatLng[]
@@ -210,6 +215,10 @@ export default function StationsTracksMap({
   onTrackDraftRemove,
   trackDraft = NO_TRACK_DRAFT,
   onTrackDrawPoint,
+  viaDrawActive = false,
+  viaDraft = NO_DRAFT,
+  onViaPoint,
+  onViaPointMove,
   gateDrawActive = false,
   gateDraft = NO_DRAFT,
   onGatePoint,
@@ -234,7 +243,7 @@ export default function StationsTracksMap({
   const dataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const userCameraRef = useRef(false)
   const fitKeyRef = useRef('')
-  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, onTrackSelect, onTrackPoints, onTrackLinkedMove, trackDrawActive, onTrackDrawPoint, trackTool, selectedTrackId })
+  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, viaDrawActive, onViaPoint, onViaPointMove, onTrackSelect, onTrackPoints, onTrackLinkedMove, trackDrawActive, onTrackDrawPoint, trackTool, selectedTrackId })
   const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map())
   const platformMoveRef = useRef(onPlatformMove)
   const stationMoveRef = useRef(onStationMove)
@@ -250,11 +259,13 @@ export default function StationsTracksMap({
   const snapHintRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const liveDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const gateDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
+  const viaDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
+  const viaHandlesRef = useRef<maplibregl.Marker[]>([])
   const viewModeRef = useRef(viewMode)
   const viewTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, onTrackSelect, onTrackPoints, onTrackLinkedMove, trackDrawActive, onTrackDrawPoint, trackTool, selectedTrackId }
+    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange, gateDrawActive, onGatePoint, onGatePointMove, viaDrawActive, onViaPoint, onViaPointMove, onTrackSelect, onTrackPoints, onTrackLinkedMove, trackDrawActive, onTrackDrawPoint, trackTool, selectedTrackId }
     platformMoveRef.current = onPlatformMove
     stationMoveRef.current = onStationMove
   })
@@ -408,6 +419,8 @@ export default function StationsTracksMap({
     const addGateLayers = () => {
       if (instance.getSource('gates')) return
       instance.addSource('gates', { type: 'geojson', data: gateDataRef.current })
+      instance.addSource('via', { type: 'geojson', data: viaDataRef.current })
+      instance.addLayer({ id: 'via-line', type: 'line', source: 'via', paint: { 'line-color': '#e599f7', 'line-width': 3, 'line-dasharray': [2, 1.5] } })
       instance.addLayer({ id: 'gate-line', type: 'line', source: 'gates', paint: { 'line-color': '#ff922b', 'line-width': ['case', ['get', 'selected'], 4, 2], 'line-opacity': ['case', ['get', 'selected'], 1, 0.6] } })
       instance.addLayer({ id: 'gate-ends', type: 'circle', source: 'gates', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-stroke-width': 2, 'circle-stroke-color': '#ff922b' } })
     }
@@ -463,6 +476,10 @@ export default function StationsTracksMap({
         if (current.addMarkerMode && current.onAddMarkerAt) {
           current.onAddMarkerAt(event.lngLat.lat, event.lngLat.lng)
           current.onAddMarkerModeChange?.(false)
+          return
+        }
+        if (current.viaDrawActive) {
+          current.onViaPoint?.(event.lngLat.lat, event.lngLat.lng)
           return
         }
         if (current.gateDrawActive) {
@@ -526,7 +543,7 @@ export default function StationsTracksMap({
       const layer = markersMode ? 'live-hit' : 'stations-hit'
       if (!instance.getLayer(layer)) return
       const over = instance.queryRenderedFeatures(event.point, { layers: [layer] }).length > 0
-      instance.getCanvas().style.cursor = (markersMode ? handlers.current.addMarkerMode || handlers.current.gateDrawActive : handlers.current.addStationMode) ? 'crosshair' : over ? 'pointer' : ''
+      instance.getCanvas().style.cursor = (markersMode ? handlers.current.addMarkerMode || handlers.current.gateDrawActive || handlers.current.viaDrawActive : handlers.current.addStationMode) ? 'crosshair' : over ? 'pointer' : ''
     })
     instance.on('moveend', (event) => {
       if (handlers.current.viewMode !== 'stations') {
@@ -548,6 +565,8 @@ export default function StationsTracksMap({
     setMap(instance)
     const markers = markersRef.current
     return () => {
+      viaHandlesRef.current.forEach((handle) => handle.remove())
+      viaHandlesRef.current = []
       trackHandlesRef.current.forEach((handle) => handle.remove())
       trackHandlesRef.current = []
       trackHandlesLive.current.forEach((handle) => handle.remove())
@@ -844,6 +863,44 @@ export default function StationsTracksMap({
     })
     trackHandlesLive.current = markers
   }, [map, viewMode, trackDrawActive, selectedTrackId, selectedPoints, onTrackPoints])
+
+  // The crossovers a train through the selected junction runs through: a dashed line and numbered handles.
+  const viaPoints = viaDrawActive ? viaDraft : (liveMarkers.find((marker) => marker.id === selectedMarkerId)?.via ?? null)
+  useEffect(() => {
+    const instance = mapRef.current
+    const points = viaPoints ?? []
+    viaDataRef.current = {
+      type: 'FeatureCollection',
+      features: points.length >= 2
+        ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: points.map(([lat, lng]) => [lng, lat]) } }]
+        : [],
+    }
+    ;(instance?.getSource('via') as GeoJSONSource | undefined)?.setData(viaDataRef.current)
+    const handles = viaHandlesRef.current
+    if (!instance || viewMode !== 'markers' || !points.length) {
+      handles.forEach((handle) => handle.remove())
+      viaHandlesRef.current = []
+      return
+    }
+    if (handles.length === points.length) {
+      handles.forEach((handle, index) => handle.setLngLat([points[index][1], points[index][0]]))
+      return
+    }
+    handles.forEach((handle) => handle.remove())
+    viaHandlesRef.current = points.map(([lat, lng], index) => {
+      const element = document.createElement('div')
+      element.className = 'via-handle'
+      element.textContent = String(index + 1)
+      const handle = new maplibregl.Marker({ element, draggable: !viaDrawActive }).setLngLat([lng, lat]).addTo(instance)
+      const report = () => {
+        const at = handle.getLngLat()
+        handlers.current.onViaPointMove?.(index, { lat: at.lat, lng: at.lng })
+      }
+      handle.on('drag', report)
+      handle.on('dragend', report)
+      return handle
+    })
+  }, [map, viewMode, viaDrawActive, viaPoints])
 
   useEffect(() => {
     const features: GeoJSON.Feature[] = []
