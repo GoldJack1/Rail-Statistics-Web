@@ -668,13 +668,25 @@ export default function StationsTracksMap({
     ;(mapRef.current?.getSource('track-lines') as GeoJSONSource | undefined)?.setData(trackDataRef.current)
   }, [trackLines, selectedTrackId, trackDraft, map])
 
-  // Points being drawn show as dots until the line is finished.
+  // Points being drawn show as dots until the line is finished. A dot that is being dragged is
+  // moved in place, never rebuilt, or the drag would end under the mouse.
   useEffect(() => {
     const instance = mapRef.current
     const handles = trackHandlesRef.current
+    if (!instance || viewMode !== 'track' || !trackDrawActive) {
+      handles.forEach((handle) => handle.remove())
+      trackHandlesRef.current = []
+      return
+    }
+    if (handles.length === trackDraft.length) {
+      handles.forEach((handle, index) => {
+        const current = handle.getLngLat()
+        const [lat, lng] = trackDraft[index]
+        if (Math.abs(current.lat - lat) > 1e-9 || Math.abs(current.lng - lng) > 1e-9) handle.setLngLat([lng, lat])
+      })
+      return
+    }
     handles.forEach((handle) => handle.remove())
-    trackHandlesRef.current = []
-    if (!instance || viewMode !== 'track' || !trackDrawActive) return
     trackHandlesRef.current = trackDraft.map(([lat, lng], index) => {
       const element = document.createElement('div')
       element.className = 'track-vertex'
