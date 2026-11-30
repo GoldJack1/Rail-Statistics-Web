@@ -75,11 +75,15 @@ test("the maps are given added and edited lines, and not hidden ones", async () 
   assert.deepEqual(mod.publicTrackOverrides().added, []);
   const added = mod.saveTracks({ add: [{ points: [[53.9, -1.6], [53.91, -1.59]], name: "Chord" }] });
   mod.saveTracks({ edit: [{ id: mod.lineId(base[0]), points: [[53.8, -1.5], [53.82, -1.48]] }], hide: [mod.lineId(base[1])] });
-  const out = mod.publicTrackOverrides();
+  const out = mod.publicTrackOverrides(base);
   assert.equal(out.added.length, 1);
   assert.equal(out.added[0].id, added.ids[0]);
   assert.equal(out.added[0].name, "Chord");
   assert.equal(out.edited.length, 1);
   assert.deepEqual(out.edited[0].points, [[53.8, -1.5], [53.82, -1.48]]);
   assert.ok(out.revision > 0);
+  // The old track of the edited line and of the hidden one is sent to be taken out of the tiles.
+  assert.equal(out.masks.length, 2);
+  assert.deepEqual(out.masks[0][0], [53.8, -1.5]);
+  assert.deepEqual(mod.publicTrackOverrides().masks, []);
 });

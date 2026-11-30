@@ -78,18 +78,25 @@ export function effectiveLines(baseLines) {
 }
 
 /**
- * The hand-drawn and reshaped lines for the maps to draw, as `[lat, lng]` points. An imported line
- * the import already has is not repeated here. Hidden lines are left out: a hidden line
- * only matters to the route graph, since the map tiles cannot be edited.
+ * The hand-drawn and reshaped lines for the maps to draw, as `[lat, lng]` points, and `masks`: the
+ * imported lines they replace or that were hidden, for the maps to take out of their tiles.
  */
-export function publicTrackOverrides() {
-  const { added, edited } = readBody();
-  const out = { added: [], edited: [], revision: trackOverridesStamp() };
+export function publicTrackOverrides(baseLines = []) {
+  const { added, edited, hidden } = readBody();
+  const out = { added: [], edited: [], masks: [], revision: trackOverridesStamp() };
   for (const [id, item] of Object.entries(added)) {
     if (Array.isArray(item?.points) && item.points.length >= 2) out.added.push({ id, points: item.points, ...(item.name ? { name: item.name } : {}) });
   }
   for (const [id, item] of Object.entries(edited)) {
     if (Array.isArray(item?.points) && item.points.length >= 2) out.edited.push({ id, points: item.points });
+  }
+  // The map tiles cannot be edited, so the old track of a reshaped or hidden line is sent for the
+  // maps to take out of the tiles they draw.
+  const maskIds = new Set([...Object.keys(edited), ...hidden]);
+  if (maskIds.size && baseLines.length) {
+    for (const line of baseLines) {
+      if (maskIds.has(lineId(line))) out.masks.push(line.map(([lng, lat]) => [lat, lng]));
+    }
   }
   return out;
 }

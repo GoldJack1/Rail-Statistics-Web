@@ -1501,7 +1501,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (url.pathname === "/api/track-overrides" && req.method === "GET") {
-      json(res, 200, publicTrackOverrides(), { "cache-control": "public, max-age=30" });
+      json(res, 200, publicTrackOverrides(importedRailLines()), { "cache-control": "public, max-age=30" });
       return;
     }
     if (url.pathname === "/api/admin/tracks" && req.method === "GET") {
