@@ -750,17 +750,29 @@ const OWN_LEG_SLACK = 1.8;
  */
 export async function ownRailRoute(points, onGraph = routeLegOnGraph) {
   const legs = [];
+  let from = 0;
   for (let i = 1; i < points.length; i++) {
-    const leg = await onGraph(points[i - 1], points[i]);
-    if (!leg || leg.length < 2) return null;
+    const leg = await onGraph(points[from], points[i]);
     let along = 0;
-    for (let k = 1; k < leg.length; k++) along += metresBetween(leg[k - 1], leg[k]);
-    const direct = metresBetween(points[i - 1], points[i]);
+    if (leg) for (let k = 1; k < leg.length; k++) along += metresBetween(leg[k - 1], leg[k]);
+    const direct = metresBetween(points[from], points[i]);
     // A route far longer than the way between its ends has gone round, not along.
-    if (along > direct * OWN_LEG_SLACK + 300) return null;
-    legs.push(leg);
+    const sensible = leg && leg.length >= 2 && along <= direct * OWN_LEG_SLACK + 300;
+    if (sensible) {
+      legs.push(leg);
+      from = i;
+      continue;
+    }
+    // A waypoint in the middle that the rails cannot reach is left out, so the line still follows our track.
+    // The first and last points must be reached.
+    if (i < points.length - 1) {
+      console.log(`own rail route: point ${i} left out, ${leg ? `${Math.round(along)} m against ${Math.round(direct)} m direct` : "no leg"}`);
+      continue;
+    }
+    console.log(`own rail route: last leg ${i} missed, ${leg ? `${Math.round(along)} m against ${Math.round(direct)} m direct` : "no leg"}`);
+    return null;
   }
-  return joinLegs(legs);
+  return legs.length ? joinLegs(legs) : null;
 }
 
 /**
@@ -772,6 +784,7 @@ export async function requestRailRoute(points, options = {}) {
   if (/^(1|true|yes)$/i.test(String(process.env.OWN_RAIL_ROUTING || "").trim())) {
     const own = await ownRailRoute(points).catch(() => null);
     if (own) return own;
+    console.log(`own rail route missed for ${points.length} points, the public router is used`);
   }
   const patched = await routeWithTrackOverrides(points, options).catch((error) => {
     console.warn("track override route", error instanceof Error ? error.message : error);

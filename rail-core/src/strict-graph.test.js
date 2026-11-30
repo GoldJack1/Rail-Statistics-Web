@@ -58,3 +58,17 @@ test("fine cells keep two tracks 4 m apart as two tracks and keep a curve's poin
   const along = routeOnGraph(graph, { lat, lng: west }, { lat, lng: west + 40 * 0.00025 });
   assert.ok(along.length >= 40, "every point of the line is kept");
 });
+
+test("an own route leaves out a middle point the rails cannot reach", async () => {
+  const a = [53.8, -1.5];
+  const stray = [53.8005, -1.4975];
+  const b = [53.8, -1.49];
+  const calls = [];
+  const path = await ownRailRoute([a, stray, b], async (p, q) => {
+    calls.push([p, q]);
+    if (p === stray || q === stray) return [p, [53.85, -1.5], q];
+    return [p, q];
+  });
+  assert.deepEqual(path, [a, b]);
+  assert.equal(await ownRailRoute([a, b], async () => [a, [53.85, -1.5], b]), null);
+});
