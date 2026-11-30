@@ -46,6 +46,7 @@ export function ServiceJourneyMap({
   onNominatimUsed,
   viewMode = 'detailed',
   routeMode = 'rail',
+  adjustStops = false,
 }: {
   service: ServiceDetail
   stations: Station[]
@@ -56,6 +57,7 @@ export function ServiceJourneyMap({
   onNominatimUsed?: () => void
   viewMode?: ServiceViewMode
   routeMode?: 'ours' | 'rail'
+  adjustStops?: boolean
 }) {
   const [banners, setBanners] = useState<MapLocationBanner[]>([])
   const [extraCoords, setExtraCoords] = useState<Record<string, { lat: number; lng: number }>>({})
@@ -376,6 +378,7 @@ export function ServiceJourneyMap({
           onToggleFullscreen={toggleFullscreen}
           callsOnly={viewMode === 'simple'}
           routeMode={routeMode}
+          adjustStops={adjustStops}
         />
       </div>
     </div>

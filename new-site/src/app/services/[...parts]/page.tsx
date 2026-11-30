@@ -18,7 +18,9 @@ import { ServiceStopList } from '@/components/darwin/ServiceStopList/ServiceStop
 import { buildStopNameLookup, displayStopName } from '@/components/darwin/serviceStopLabel'
 import { ServiceDetailKey } from '@/components/darwin/ServiceDetailKey/ServiceDetailKey'
 import { SidePane } from '@/components/darwin/SidePane/SidePane'
-import { ServiceViewModeToggle } from '@/components/darwin/ServiceViewModeToggle'
+import { ServiceAdjustStopToggle, ServiceViewModeToggle } from '@/components/darwin/ServiceViewModeToggle'
+import { useStationAdminMode } from '@/hooks/useStationAdminMode'
+import { useIsStationEditor } from '@/hooks/useIsStationEditor'
 import { useServiceViewMode } from '@/components/darwin/serviceViewMode'
 import StationSectionTitle from '@/components/models/StationDetails/StationSectionTitle'
 import type { AccountSection } from '@/components/misc/AccountSectionNav/AccountSectionNav'
@@ -286,6 +288,10 @@ const ServiceDetailPage: React.FC = () => {
     setMapNominatim(false)
   }
   const [viewMode, selectViewMode] = useServiceViewMode()
+  const adminMode = useStationAdminMode()
+  const { isEditor } = useIsStationEditor()
+  const canAdjustStops = adminMode && isEditor
+  const [adjustStops, setAdjustStops] = useState(false)
 
   const query = useMemo(() => new URLSearchParams(searchParams.toString()), [searchParams])
   const todayIsoDate = useMemo(() => getCurrentRailwayDayIsoUk(), [])
@@ -592,6 +598,14 @@ const ServiceDetailPage: React.FC = () => {
             disabled={!data}
             onChange={selectViewMode}
           />
+          {canAdjustStops ? (
+            <ServiceAdjustStopToggle
+              className="svc-viewmode-switch--sidebar"
+              checked={adjustStops}
+              disabled={!data}
+              onChange={setAdjustStops}
+            />
+          ) : null}
           {data && (
             <SidebarDropdownSection title="Overview" icon={Info} className="svc-overview-dropdown" defaultExpanded>
               {renderServiceOverview()}
@@ -638,6 +652,14 @@ const ServiceDetailPage: React.FC = () => {
             disabled={!data}
             onChange={selectViewMode}
           />
+          {canAdjustStops ? (
+            <ServiceAdjustStopToggle
+              className="svc-viewmode-switch--header"
+              checked={adjustStops}
+              disabled={!data}
+              onChange={setAdjustStops}
+            />
+          ) : null}
         </div>
       )}
       sections={serviceSections}
@@ -766,6 +788,7 @@ const ServiceDetailPage: React.FC = () => {
               branches={liveBranches}
               viewMode={viewMode}
               routeMode="rail"
+              adjustStops={canAdjustStops && adjustStops}
               onNominatimUsed={() => setMapNominatim(true)}
             />
           </section>

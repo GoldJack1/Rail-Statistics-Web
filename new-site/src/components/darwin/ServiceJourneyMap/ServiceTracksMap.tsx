@@ -112,6 +112,7 @@ function stopCollection(
   path: LatLngTuple[] | null,
   platforms: Record<string, RoutePlatform>,
   marks: Record<string, { lat: number; lng: number }> = {},
+  overrides: Record<string, { lat: number; lng: number }> = {},
 ): GeoJSON.FeatureCollection {
   const placeOnTrack = Boolean(path && path.filter((point) => Number.isFinite(point[0])).length > stops.length + 2)
   const first = stops[0]?.index
@@ -123,7 +124,9 @@ function stopCollection(
       .map((stop) => {
         const onPlatform = platforms[String(stop.index)]
         const terminal = stop.index === first || stop.index === last
-        const at = stop.kind === 'junction'
+        const at = overrides[String(stop.index)]
+          ? overrides[String(stop.index)]
+          : stop.kind === 'junction'
           ? stop
           : onPlatform?.stand
             ? onPlatform.stand
@@ -134,6 +137,7 @@ function stopCollection(
           type: 'Feature' as const,
           properties: {
             kind: stop.kind,
+            index: stop.index,
             // The booked platform is named even where its position is not mapped, as the calling pattern does.
             label: stop.platform ? `${stop.name} · Platform ${stop.platform}` : stop.name,
           },
@@ -164,6 +168,15 @@ function withHeadcode(trainId: string, label: string): string {
   const head = trainId.trim()
   if (!head || label.startsWith(head)) return label
   return `${head} · ${label}`
+}
+
+type AdjustedStop = {
+  index: number
+  name: string
+  platform: string | null
+  station: { lat: number; lng: number }
+  lat: number
+  lng: number
 }
 
 /** Same stroke width as the Leaflet service line, in the operator colour. */
@@ -240,6 +253,7 @@ export function ServiceTracksMap({
   onToggleFullscreen,
   callsOnly = false,
   routeMode,
+  adjustStops = false,
 }: {
   waypoints: LatLngTuple[]
   extraWaypoints?: LatLngTuple[][]
@@ -260,6 +274,8 @@ export function ServiceTracksMap({
   /** Simple view: passenger calls only, matching the calling list. */
   callsOnly?: boolean
   routeMode: RouteMode
+  /** Admin: stop markers can be dragged and the new place copied for platform-fixes.json. */
+  adjustStops?: boolean
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
@@ -284,6 +300,9 @@ export function ServiceTracksMap({
   const appliedStyle = useRef<string | null>(null)
   const savedRouteRef = useRef<{ key: string; path: LatLngTuple[] } | null>(null)
   const tipRef = useRef<maplibregl.Popup | null>(null)
+  const overridesRef = useRef<Record<string, { lat: number; lng: number }>>({})
+  const [adjusted, setAdjusted] = useState<AdjustedStop[]>([])
+  const [copied, setCopied] = useState(false)
   const tipLiveRef = useRef<string | null>(null)
   // Four decimal places is about 10 m. A platform on the next road over, such
   // as Huddersfield 2 beside 3, still changes the key and the route is drawn
@@ -459,6 +478,7 @@ export function ServiceTracksMap({
         pathRef.current,
         inputRef.current.platforms,
         inputRef.current.stopMarks,
+        overridesRef.current,
       ))
       const user = userPointRef.current
       if (user) setSource(map, 'tracks-user', pointCollection(user.lat, user.lng, 'Your location'))
@@ -519,6 +539,7 @@ export function ServiceTracksMap({
         path,
         inputRef.current.platforms,
         inputRef.current.stopMarks,
+        overridesRef.current,
       ))
     }
     const clearRailLine = () => {
@@ -531,6 +552,7 @@ export function ServiceTracksMap({
         null,
         inputRef.current.platforms,
         inputRef.current.stopMarks,
+        overridesRef.current,
       ))
     }
     if (routeMode === 'rail') {
@@ -625,11 +647,102 @@ export function ServiceTracksMap({
       pathRef.current,
       current.platforms,
       current.stopMarks,
+      overridesRef.current,
     ))
     if (map.getSource('tracks-extra-stops')) {
       setSource(map, 'tracks-extra-stops', stopCollection(shownStops(current.extraMapped, current.callsOnly), null, {}))
     }
   }, [mapped, extraMapped, platforms, stopMarks, callsOnly, mapReady])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!adjustStops || !mapReady || !map?.getSource('tracks-stops')) return
+    let dragging: number | null = null
+    const redraw = () => {
+      const current = inputRef.current
+      setSource(map, 'tracks-stops', stopCollection(
+        shownStops(current.mapped, current.callsOnly),
+        pathRef.current,
+        current.platforms,
+        current.stopMarks,
+        overridesRef.current,
+      ))
+    }
+    const down = (event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
+      const feature = map.queryRenderedFeatures(event.point, { layers: ['tracks-stops'] })[0]
+      if (!feature || feature.properties?.kind === 'junction') return
+      event.preventDefault()
+      dragging = Number(feature.properties?.index)
+      map.dragPan.disable()
+      map.getCanvas().style.cursor = 'grabbing'
+    }
+    const move = (event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
+      if (dragging == null) return
+      overridesRef.current[String(dragging)] = { lat: event.lngLat.lat, lng: event.lngLat.lng }
+      redraw()
+    }
+    const up = () => {
+      if (dragging == null) return
+      dragging = null
+      map.dragPan.enable()
+      map.getCanvas().style.cursor = ''
+      const stops = inputRef.current.mapped
+      setAdjusted(Object.entries(overridesRef.current).flatMap(([index, at]) => {
+        const stop = stops.find((item) => String(item.index) === index)
+        return stop ? [{ index: stop.index, name: stop.name, platform: stop.platform, station: { lat: stop.lat, lng: stop.lng }, ...at }] : []
+      }))
+      setCopied(false)
+    }
+    map.on('mousedown', down)
+    map.on('touchstart', down)
+    map.on('mousemove', move)
+    map.on('touchmove', move)
+    map.on('mouseup', up)
+    map.on('touchend', up)
+    return () => {
+      map.off('mousedown', down)
+      map.off('touchstart', down)
+      map.off('mousemove', move)
+      map.off('touchmove', move)
+      map.off('mouseup', up)
+      map.off('touchend', up)
+      map.dragPan.enable()
+      overridesRef.current = {}
+      setAdjusted([])
+      redraw()
+    }
+  }, [adjustStops, mapReady])
+
+  const resetAdjusted = () => {
+    overridesRef.current = {}
+    setAdjusted([])
+    const map = mapRef.current
+    const current = inputRef.current
+    if (map?.getSource('tracks-stops')) {
+      setSource(map, 'tracks-stops', stopCollection(
+        shownStops(current.mapped, current.callsOnly),
+        pathRef.current,
+        current.platforms,
+        current.stopMarks,
+      ))
+    }
+  }
+
+  const copyAdjusted = async () => {
+    const stands = adjusted.map((item) => ({
+      ref: item.platform || '',
+      near: [Number(item.station.lat.toFixed(5)), Number(item.station.lng.toFixed(5))],
+      withinM: 300,
+      lat: Number(item.lat.toFixed(6)),
+      lng: Number(item.lng.toFixed(6)),
+    }))
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(stands, null, 2))
+      setCopied(true)
+    } catch {
+      /* The text is shown in the panel to copy by hand. */
+    }
+  }
 
   useEffect(() => {
     const map = mapRef.current
@@ -714,6 +827,26 @@ export function ServiceTracksMap({
   return (
     <>
       <div ref={containerRef} className="svc-journey-map__canvas svc-journey-map__canvas--tracks" aria-label="Service journey map" />
+      {adjustStops ? (
+        <div className="svc-journey-map__adjust" role="status">
+          <strong>Adjust station stop marker</strong>
+          {adjusted.length === 0 ? (
+            <span>Drag a stop marker to where its platform is.</span>
+          ) : (
+            <>
+              {adjusted.map((item) => (
+                <code key={item.index}>
+                  {item.name}{item.platform ? ` · P${item.platform}` : ''}: {item.lat.toFixed(6)}, {item.lng.toFixed(6)}
+                </code>
+              ))}
+              <span className="svc-journey-map__adjust-actions">
+                <button type="button" onClick={copyAdjusted}>{copied ? 'Copied' : 'Copy platform-fixes JSON'}</button>
+                <button type="button" onClick={resetAdjusted}>Reset</button>
+              </span>
+            </>
+          )}
+        </div>
+      ) : null}
       <SidePane open={layersOpen} title="Map style" onClose={() => setLayersOpen(false)}>
         {TRACKS_BASEMAP_GROUPS.map((group) => (
           <section key={group.title} className="svc-journey-map__layer-group" aria-label={group.title}>

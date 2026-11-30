@@ -31,4 +31,30 @@ export function ServiceViewModeToggle({
   )
 }
 
+export function ServiceAdjustStopToggle({
+  checked,
+  onChange,
+  className = '',
+  disabled = false,
+}: {
+  checked: boolean
+  onChange: (next: boolean) => void
+  className?: string
+  disabled?: boolean
+}) {
+  return (
+    <div className={['svc-viewmode-switch', disabled ? 'svc-viewmode-switch--disabled' : '', className].filter(Boolean).join(' ')}>
+      <span className="svc-viewmode-switch__label">Adjust station stop marker</span>
+      <span className="svc-viewmode-switch__spacer" aria-hidden="true" />
+      <TOGToggleVisited
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange}
+        ariaLabel="Adjust station stop marker"
+        className="svc-viewmode-switch__control"
+      />
+    </div>
+  )
+}
+
 export default ServiceViewModeToggle

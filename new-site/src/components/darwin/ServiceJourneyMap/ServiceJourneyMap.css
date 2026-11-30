@@ -221,3 +221,24 @@ html.svc-map-immersive body {
     min-height: calc(100dvh - 14rem);
   }
 }
+
+.svc-journey-map__adjust {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border-radius: 10px;
+  background: var(--surface-2, rgba(128, 128, 128, 0.12));
+  font-size: 13px;
+}
+
+.svc-journey-map__adjust code {
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.svc-journey-map__adjust-actions {
+  display: flex;
+  gap: 8px;
+}
