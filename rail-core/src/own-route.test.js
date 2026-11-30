@@ -61,3 +61,15 @@ test("a stop on a dead end, that can be reached but not left, is dropped and the
   assert.deepEqual(path[0], a);
   assert.deepEqual(path[path.length - 1], c);
 });
+
+test("a line that goes far round, or leaves out many stops, is refused so the service is drawn another way", async () => {
+  const stops = [[53.8, -1.5], [53.8, -1.49], [53.8, -1.48], [53.8, -1.47]];
+  // Every leg is fine on its own, but the line runs 3 times as far as the stops are apart.
+  const longWay = await ownRailRoute(stops, async (from, to) => [from, [from[0] + 0.05, (from[1] + to[1]) / 2], to]);
+  assert.equal(longWay, null, "too long for the chain of stops");
+  // Most middle stops cannot be reached, so the line would not be the journey.
+  const six = [[53.8, -1.5], [53.8, -1.49], [53.8, -1.48], [53.8, -1.47], [53.8, -1.46], [53.8, -1.45]];
+  const mostlyLeftOut = await ownRailRoute(six, async (from, to) => (to[1] === -1.45 || to[1] === -1.5 ? [from, to] : null));
+  assert.equal(mostlyLeftOut, null, "four of the six points left out");
+  assert.ok(await ownRailRoute(stops, async (from, to) => [from, to]), "an ordinary line is kept");
+});

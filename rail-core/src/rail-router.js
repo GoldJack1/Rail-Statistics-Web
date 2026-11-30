@@ -751,6 +751,8 @@ export const RAIL_ROUTER_REVISION = 1;
 setTimeout(() => void warmRailRouter(), 3000).unref();
 
 const OWN_LEG_SLACK = 1.8;
+/** A whole line may be this much longer than the chain of its stops. */
+const ROUTE_SLACK = 1.5;
 
 /** The most a leg may run on our rails. A long leg may go round by the junction the timetable names, so it gets more room. */
 function legAllowance(direct) {
@@ -782,18 +784,41 @@ export async function ownRailRoute(points, onLeg = routeLegOnGraph, options = {}
   let list = points;
   // A stop on a dead end can be reached but nothing can be reached from it. When the line then cannot go on, the
   // stop it got stuck at is left out and the line is drawn again without it.
+  let dropped = 0;
   for (let tries = 0; tries < 6; tries++) {
     const done = await drawLegs(list, onLeg, options);
-    if (done.path) return done.path;
+    if (done.path) return sensibleRoute(done.path, points, done.skipped + dropped);
     if (done.stuckAt === null || done.stuckAt <= 0 || done.stuckAt >= list.length - 1) return null;
     console.log(`own rail route: point ${done.stuckAt} (${list[done.stuckAt].slice(0, 2).join(",")}) leads nowhere, left out`);
+    dropped++;
     list = list.filter((_, i) => i !== done.stuckAt);
   }
   return null;
 }
 
+/**
+ * A line is only used when it still looks like the journey: not far longer than the stops in a chain, and with few of
+ * them left out. Otherwise our track has a break the line went round, and it is better drawn some other way than wrongly.
+ */
+function sensibleRoute(path, points, leftOut) {
+  let chain = 0;
+  for (let i = 1; i < points.length; i++) chain += between(points[i - 1], points[i]);
+  let drawn = 0;
+  for (let i = 1; i < path.length; i++) drawn += between(path[i - 1], path[i]);
+  if (drawn > chain * ROUTE_SLACK + 2000) {
+    console.log(`own rail route: refused, ${Math.round(drawn)} m for stops ${Math.round(chain)} m apart`);
+    return null;
+  }
+  if (leftOut > Math.max(2, Math.floor(points.length * 0.15))) {
+    console.log(`own rail route: refused, ${leftOut} of ${points.length} points left out`);
+    return null;
+  }
+  return path;
+}
+
 async function drawLegs(points, onLeg, options) {
   const legs = [];
+  let skipped = 0;
   let start = points[0];
   let heading = null;
   let from = 0;
@@ -824,10 +849,11 @@ async function drawLegs(points, onLeg, options) {
     const why = leg ? `${Math.round(along)} m against ${Math.round(direct)} m direct` : "no leg";
     if (i < points.length - 1) {
       console.log(`own rail route: point ${i} (${points[i].slice(0, 2).join(",")}) left out, ${why}`);
+      skipped++;
       continue;
     }
     console.log(`own rail route: last leg ${i} missed, ${why}`);
     return { path: null, stuckAt: from };
   }
-  return { path: legs.length ? joinLegs(legs) : null, stuckAt: null };
+  return { path: legs.length ? joinLegs(legs) : null, stuckAt: null, skipped };
 }
