@@ -142,3 +142,20 @@
   border-radius: 50%;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
 }
+
+/* Save sits at the top of the marker form, and stays in view while the panel scrolls. */
+.live-marker-savebar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.live-marker-savebar--changed {
+  border-bottom-color: #ffd43b;
+}

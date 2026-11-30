@@ -111,6 +111,24 @@ export default function LiveMarkersPanel({
                   {selected.source === 'imported' ? 'Imported position' : selected.source === 'override' ? 'Moved from the imported position' : 'Hand-placed'}
                   {' · drag the highlighted marker to move it'}
                 </span>
+                <div className={selected.changed ? 'live-marker-savebar live-marker-savebar--changed' : 'live-marker-savebar'}>
+                  <span className="station-platform-editor__hint">
+                    {selected.changed ? 'Unsaved changes. Press Save to keep them.' : 'No changes yet.'}
+                  </span>
+                <span className="station-platform-editor__actions">
+                  <BUTWideButton type="button" width="fill" onClick={onSave} disabled={saving || !selected.changed}>
+                    {saving ? 'Saving…' : 'Save'}
+                  </BUTWideButton>
+                  {selected.source === 'imported' && !selected.isNew ? null : (
+                    <BUTWideButton type="button" width="fill" onClick={onRemove} disabled={saving}>
+                      {selected.isNew ? 'Discard' : selected.source === 'custom' ? 'Delete' : 'Revert'}
+                    </BUTWideButton>
+                  )}
+                  {selected.changed && !selected.isNew ? (
+                    <BUTWideButton type="button" width="fill" onClick={() => onDiscard(selected.id)}>Undo</BUTWideButton>
+                  ) : null}
+                </span>
+                </div>
                 {selected.isNew ? (
                   <TXTINPWideButton
                     value={selected.tiploc ?? ''}
@@ -161,19 +179,6 @@ export default function LiveMarkersPanel({
                     </BUTWideButton>
                   )}
                   {selected.gate && !gate.drawing ? <BUTWideButton type="button" width="fill" onClick={gate.onClear}>Clear line</BUTWideButton> : null}
-                </span>
-                <span className="station-platform-editor__actions">
-                  <BUTWideButton type="button" width="fill" onClick={onSave} disabled={saving || !selected.changed}>
-                    {saving ? 'Saving…' : 'Save'}
-                  </BUTWideButton>
-                  {selected.source === 'imported' && !selected.isNew ? null : (
-                    <BUTWideButton type="button" width="fill" onClick={onRemove} disabled={saving}>
-                      {selected.isNew ? 'Discard' : selected.source === 'custom' ? 'Delete' : 'Revert'}
-                    </BUTWideButton>
-                  )}
-                  {selected.changed && !selected.isNew ? (
-                    <BUTWideButton type="button" width="fill" onClick={() => onDiscard(selected.id)}>Undo</BUTWideButton>
-                  ) : null}
                 </span>
               </div>
             ) : (
