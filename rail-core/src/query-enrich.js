@@ -3,6 +3,7 @@
  * overlay TD berth times onto matching spine tipocs without writing sqlite.
  */
 import { hhmmss } from "./db.js";
+import { overrideGrid } from "./marker-overrides.js";
 import { tdClockPrecise } from "./td-apply.js";
 import { resolveSmartTiploc } from "./import-smart.js";
 import { isNonPassengerLocation, isSignalOrElocTiploc } from "./geometry-densify.js";
@@ -889,6 +890,11 @@ function stanoxByTiploc(catalog, tiplocs) {
   for (const tiploc of tiplocs || []) {
     const key = String(tiploc || "").toUpperCase();
     if (!key || map.has(key)) continue;
+    const moved = overrideGrid(key);
+    if (moved) {
+      map.set(key, moved);
+      continue;
+    }
     const row = stmt.get(key);
     const stanox = String(row?.stanox || "").trim();
     if (stanox) map.set(key, stanox);

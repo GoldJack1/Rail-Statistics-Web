@@ -1,0 +1,128 @@
+'use client'
+
+import { BUTWideButton } from '../buttons'
+import { TXTINPWideButton } from '../textInputs'
+import SidebarDropdownSection from '../misc/SidebarDropdownSection/SidebarDropdownSection'
+import type { LiveMarker, LiveMarkerKind } from '@/hooks/useLiveMarkers'
+import './StationPlatformEditor.css'
+
+const KINDS: Array<{ id: LiveMarkerKind; label: string }> = [
+  { id: 'station', label: 'Station' },
+  { id: 'junction', label: 'Junction' },
+  { id: 'signal', label: 'Signal' },
+  { id: 'other', label: 'Other' },
+]
+
+export type AdminMapView = 'stations' | 'markers'
+
+/** Admin: switch the map between stations and live data markers, and edit one marker. */
+export default function LiveMarkersPanel({
+  view,
+  onViewChange,
+  loading,
+  saving,
+  message,
+  count,
+  addMode,
+  onAddModeChange,
+  selected,
+  onEdit,
+  onSave,
+  onRemove,
+  onDiscard,
+}: {
+  view: AdminMapView
+  onViewChange: (view: AdminMapView) => void
+  loading: boolean
+  saving: boolean
+  message: string
+  count: number
+  addMode: boolean
+  onAddModeChange: (on: boolean) => void
+  selected: LiveMarker | null
+  onEdit: (id: string, patch: Partial<LiveMarker>) => void
+  onSave: () => void
+  onRemove: () => void
+  onDiscard: (id: string) => void
+}) {
+  return (
+    <SidebarDropdownSection title="Admin map view" expanded onExpandedChange={() => {}}>
+      <div className="station-platform-editor__panel">
+        <span className="station-platform-editor__actions">
+          <BUTWideButton type="button" width="fill" pressed={view === 'stations'} onClick={() => onViewChange('stations')}>
+            Stations
+          </BUTWideButton>
+          <BUTWideButton type="button" width="fill" pressed={view === 'markers'} onClick={() => onViewChange('markers')}>
+            Live data markers
+          </BUTWideButton>
+        </span>
+        {view === 'markers' ? (
+          <>
+            <span className="station-platform-editor__hint">
+              {loading ? 'Loading markers…' : `${count} markers in view. Imported points are overlaid, never overwritten, so the daily import keeps running as normal.`}
+            </span>
+            <BUTWideButton type="button" width="fill" pressed={addMode} onClick={() => onAddModeChange(!addMode)}>
+              {addMode ? 'Click the map to place… (Esc)' : 'Add marker'}
+            </BUTWideButton>
+            {selected ? (
+              <div className="station-platform-editor__station">
+                <strong>{selected.isNew ? 'New marker' : selected.id}</strong>
+                <span className="station-platform-editor__hint">
+                  {selected.source === 'imported' ? 'Imported position' : selected.source === 'override' ? 'Moved from the imported position' : 'Hand-placed'}
+                  {' · drag the highlighted marker to move it'}
+                </span>
+                {selected.isNew ? (
+                  <TXTINPWideButton
+                    value={selected.tiploc ?? ''}
+                    onChange={(value) => onEdit(selected.id, { tiploc: value })}
+                    placeholder="TIPLOC (optional)"
+                    ariaLabel="TIPLOC code"
+                    maxLength={12}
+                    uppercase
+                  />
+                ) : null}
+                <TXTINPWideButton
+                  value={selected.name}
+                  onChange={(value) => onEdit(selected.id, { name: value })}
+                  placeholder="Name"
+                  ariaLabel="Marker name"
+                  maxLength={80}
+                />
+                <span className="station-platform-editor__actions">
+                  {KINDS.map((kind) => (
+                    <BUTWideButton
+                      key={kind.id}
+                      type="button"
+                      width="fill"
+                      pressed={selected.kind === kind.id}
+                      onClick={() => onEdit(selected.id, { kind: kind.id })}
+                    >
+                      {kind.label}
+                    </BUTWideButton>
+                  ))}
+                </span>
+                <code>{selected.lat.toFixed(6)}, {selected.lng.toFixed(6)}</code>
+                <span className="station-platform-editor__actions">
+                  <BUTWideButton type="button" width="fill" onClick={onSave} disabled={saving || !selected.changed}>
+                    {saving ? 'Saving…' : 'Save'}
+                  </BUTWideButton>
+                  {selected.source === 'imported' && !selected.isNew ? null : (
+                    <BUTWideButton type="button" width="fill" onClick={onRemove} disabled={saving}>
+                      {selected.isNew ? 'Discard' : selected.source === 'custom' ? 'Delete' : 'Revert'}
+                    </BUTWideButton>
+                  )}
+                  {selected.changed && !selected.isNew ? (
+                    <BUTWideButton type="button" width="fill" onClick={() => onDiscard(selected.id)}>Undo</BUTWideButton>
+                  ) : null}
+                </span>
+              </div>
+            ) : (
+              <span className="station-platform-editor__hint">Click a marker to edit it.</span>
+            )}
+            {message ? <span role="status" className="station-platform-editor__message">{message}</span> : null}
+          </>
+        ) : null}
+      </div>
+    </SidebarDropdownSection>
+  )
+}

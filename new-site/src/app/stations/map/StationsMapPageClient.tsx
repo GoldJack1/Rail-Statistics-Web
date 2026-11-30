@@ -35,6 +35,8 @@ import { useStationAdminMode } from '@/hooks/useStationAdminMode'
 import { useIsStationEditor } from '@/hooks/useIsStationEditor'
 import { useStationPlatformEditor, type PlatformEditorStation } from '@/hooks/useStationPlatformEditor'
 import StationPlatformEditorPanel from '@/components/maps/StationPlatformEditorPanel'
+import LiveMarkersPanel, { type AdminMapView } from '@/components/maps/LiveMarkersPanel'
+import { useLiveMarkers } from '@/hooks/useLiveMarkers'
 import { useStationAdminSidebarSections } from '@/hooks/useStationAdminSidebarSections'
 import { useMapsTimelineSession } from '@/hooks/useMapsTimelineSession'
 import { useMapPageChromeScrollSnap } from '@/hooks/useMapPageChromeScrollSnap'
@@ -99,7 +101,12 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const [stationMoveStaged, setStationMoveStaged] = useState(false)
   const [platformFocus, setPlatformFocus] = useState<{ lat: number; lng: number; nonce: number } | null>(null)
   const platformEditor = useStationPlatformEditor(platformStation)
+  const [requestedAdminView, setAdminView] = useState<AdminMapView>('stations')
+  const [addMarkerMode, setAddMarkerMode] = useState(false)
+  const liveMarkers = useLiveMarkers()
   const { isEditor: isStationEditor } = useIsStationEditor()
+  const canEditMarkers = isAdminMode && isStationEditor
+  const adminView: AdminMapView = canEditMarkers ? requestedAdminView : 'stations'
   const [isAddStationMode, setIsAddStationMode] = useState(false)
   const [stationDetailsLoading, setStationDetailsLoading] = useState(false)
   const [mapFitNonce, setMapFitNonce] = useState(0)
@@ -545,7 +552,28 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
           onTimelineShowOrderOfOpeningChange={setTimelineShowOrderOfOpening}
           collapsed={!sidebarVisible}
           platformEditorContent={
-            platformStation ? (
+            <>
+              {canEditMarkers ? (
+                <LiveMarkersPanel
+                  view={adminView}
+                  onViewChange={(next) => {
+                    setAdminView(next)
+                    setAddMarkerMode(false)
+                  }}
+                  loading={liveMarkers.loading}
+                  saving={liveMarkers.saving}
+                  message={liveMarkers.message}
+                  count={liveMarkers.markers.length}
+                  addMode={addMarkerMode}
+                  onAddModeChange={setAddMarkerMode}
+                  selected={liveMarkers.selected}
+                  onEdit={liveMarkers.edit}
+                  onSave={liveMarkers.saveSelected}
+                  onRemove={liveMarkers.removeSelected}
+                  onDiscard={liveMarkers.discard}
+                />
+              ) : null}
+              {adminView === 'stations' && platformStation ? (
               <StationPlatformEditorPanel
                 stationName={platformStation.name}
                 platforms={platformEditor.platforms}
@@ -579,7 +607,8 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 }}
                 onFocus={(platform) => setPlatformFocus({ lat: platform.lat, lng: platform.lng, nonce: Date.now() })}
               />
-            ) : null
+              ) : null}
+            </>
           }
           timelineContent={
             showSuperTramTimeline && !shouldGateAllNetworks && sidebarVisible ? (
@@ -632,7 +661,16 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 liteMode={isLiteMode}
                 fitNonce={mapFitNonce}
                 dataReady={dataReady}
-                editingStation={platformStation}
+                editingStation={adminView === 'stations' ? platformStation : null}
+                viewMode={adminView}
+                liveMarkers={liveMarkers.markers}
+                selectedMarkerId={liveMarkers.selectedId}
+                onMarkerSelect={liveMarkers.setSelectedId}
+                onMarkerMove={(id, at) => liveMarkers.edit(id, at)}
+                onViewportChange={liveMarkers.load}
+                addMarkerMode={addMarkerMode}
+                onAddMarkerAt={liveMarkers.add}
+                onAddMarkerModeChange={setAddMarkerMode}
                 stationPin={platformStation ? (stationMove ?? { lat: platformStation.latitude, lng: platformStation.longitude }) : null}
                 onStationMove={(at) => {
                   setStationMove(at)

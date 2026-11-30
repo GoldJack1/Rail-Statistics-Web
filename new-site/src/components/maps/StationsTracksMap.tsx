@@ -37,6 +37,7 @@ import {
   type TracksBasemap,
 } from '../../utils/tracksDarkStyle'
 import type { EditorPlatform } from '../../hooks/useStationPlatformEditor'
+import type { LiveMarker, MarkerBounds } from '../../hooks/useLiveMarkers'
 import type { Station } from '../../types'
 import { MapAddStationContextMenu, type MapAddStationContextMenuState } from './MapAddStationContextMenu'
 import { MapSelectedCardDock } from './MapSelectedCardDock'
@@ -114,6 +115,16 @@ interface StationsTracksMapProps {
   /** Draggable marker for the station itself while editing. */
   stationPin?: { lat: number; lng: number } | null
   onStationMove?: (at: { lat: number; lng: number }) => void
+  /** Admin: show live data markers instead of stations. */
+  viewMode?: 'stations' | 'markers'
+  liveMarkers?: LiveMarker[]
+  selectedMarkerId?: string | null
+  onMarkerSelect?: (id: string | null) => void
+  onMarkerMove?: (id: string, at: { lat: number; lng: number }) => void
+  onViewportChange?: (bounds: MarkerBounds, zoom: number) => void
+  addMarkerMode?: boolean
+  onAddMarkerAt?: (lat: number, lng: number) => void
+  onAddMarkerModeChange?: (on: boolean) => void
 }
 
 /**
@@ -144,6 +155,15 @@ export default function StationsTracksMap({
   platformFocus = null,
   stationPin = null,
   onStationMove,
+  viewMode = 'stations',
+  liveMarkers = [],
+  selectedMarkerId = null,
+  onMarkerSelect,
+  onMarkerMove,
+  onViewportChange,
+  addMarkerMode = false,
+  onAddMarkerAt,
+  onAddMarkerModeChange,
 }: StationsTracksMapProps) {
   const stageRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -160,14 +180,18 @@ export default function StationsTracksMap({
   const dataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
   const userCameraRef = useRef(false)
   const fitKeyRef = useRef('')
-  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView })
+  const handlers = useRef({ onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange })
   const markersRef = useRef<Map<string, maplibregl.Marker>>(new Map())
   const platformMoveRef = useRef(onPlatformMove)
   const stationMoveRef = useRef(onStationMove)
   const stationMarkerRef = useRef<maplibregl.Marker | null>(null)
+  const liveMarkerRef = useRef<maplibregl.Marker | null>(null)
+  const liveDataRef = useRef<GeoJSON.FeatureCollection>(EMPTY)
+  const viewModeRef = useRef(viewMode)
+  const viewTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView }
+    handlers.current = { onStationSelect, onStationClear, onAddStationAtLocation, onAddStationModeChange, allowAddStation, addStationMode, networkView, viewMode, onMarkerSelect, onMarkerMove, onViewportChange, addMarkerMode, onAddMarkerAt, onAddMarkerModeChange }
     platformMoveRef.current = onPlatformMove
     stationMoveRef.current = onStationMove
   })
@@ -258,10 +282,58 @@ export default function StationsTracksMap({
         },
       })
     }
-    instance.on('style.load', addLayers)
-    if (instance.isStyleLoaded()) addLayers()
+    const addLiveLayers = () => {
+      if (instance.getSource('live-markers')) return
+      instance.addSource('live-markers', { type: 'geojson', data: liveDataRef.current })
+      const markersMode = viewModeRef.current === 'markers'
+      const layout = { visibility: markersMode ? 'visible' : 'none' } as const
+      const notSelected: maplibregl.FilterSpecification = ['!=', ['get', 'selected'], true]
+      instance.addLayer({
+        id: 'live-hit',
+        type: 'circle',
+        source: 'live-markers',
+        layout,
+        filter: notSelected,
+        paint: { 'circle-radius': 12, 'circle-opacity': 0 },
+      })
+      instance.addLayer({
+        id: 'live-dots',
+        type: 'circle',
+        source: 'live-markers',
+        layout,
+        filter: notSelected,
+        paint: {
+          'circle-color': ['match', ['get', 'kind'], 'station', '#312783', 'junction', '#f08c00', 'signal', '#e03131', '#868e96'],
+          'circle-radius': 6,
+          'circle-stroke-width': ['case', ['get', 'changed'], 3, 2],
+          'circle-stroke-color': ['case', ['get', 'changed'], '#ffd43b', ['==', ['get', 'source'], 'imported'], '#ffffff', '#51cf66'],
+          'circle-opacity': 0.95,
+        },
+      })
+    }
+    instance.on('style.load', () => {
+      addLayers()
+      addLiveLayers()
+    })
+    if (instance.isStyleLoaded()) {
+      addLayers()
+      addLiveLayers()
+    }
 
     instance.on('click', (event) => {
+      if (handlers.current.viewMode === 'markers') {
+        const current = handlers.current
+        if (current.addMarkerMode && current.onAddMarkerAt) {
+          current.onAddMarkerAt(event.lngLat.lat, event.lngLat.lng)
+          current.onAddMarkerModeChange?.(false)
+          return
+        }
+        const live = instance.getLayer('live-hit')
+          ? instance.queryRenderedFeatures(event.point, { layers: ['live-hit'] })[0]
+          : undefined
+        current.onMarkerSelect?.(live ? String(live.properties?.id) : null)
+        return
+      }
       const hit = instance.getLayer('stations-hit')
         ? instance.queryRenderedFeatures(event.point, { layers: ['stations-hit'] })[0]
         : undefined
@@ -290,11 +362,24 @@ export default function StationsTracksMap({
       })
     })
     instance.on('mousemove', (event) => {
-      if (!instance.getLayer('stations-hit')) return
-      const over = instance.queryRenderedFeatures(event.point, { layers: ['stations-hit'] }).length > 0
-      instance.getCanvas().style.cursor = handlers.current.addStationMode ? 'crosshair' : over ? 'pointer' : ''
+      const markersMode = handlers.current.viewMode === 'markers'
+      const layer = markersMode ? 'live-hit' : 'stations-hit'
+      if (!instance.getLayer(layer)) return
+      const over = instance.queryRenderedFeatures(event.point, { layers: [layer] }).length > 0
+      instance.getCanvas().style.cursor = (markersMode ? handlers.current.addMarkerMode : handlers.current.addStationMode) ? 'crosshair' : over ? 'pointer' : ''
     })
     instance.on('moveend', (event) => {
+      if (handlers.current.viewMode === 'markers') {
+        if (viewTimerRef.current !== null) window.clearTimeout(viewTimerRef.current)
+        viewTimerRef.current = window.setTimeout(() => {
+          viewTimerRef.current = null
+          const bounds = instance.getBounds()
+          handlers.current.onViewportChange?.(
+            { west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() },
+            instance.getZoom(),
+          )
+        }, 300)
+      }
       if (!(event as { originalEvent?: unknown }).originalEvent) return
       userCameraRef.current = true
       const centre = instance.getCenter()
@@ -303,6 +388,9 @@ export default function StationsTracksMap({
     setMap(instance)
     const markers = markersRef.current
     return () => {
+      if (viewTimerRef.current !== null) window.clearTimeout(viewTimerRef.current)
+      liveMarkerRef.current?.remove()
+      liveMarkerRef.current = null
       stationMarkerRef.current?.remove()
       stationMarkerRef.current = null
       markers.forEach((marker) => marker.remove())
@@ -321,7 +409,7 @@ export default function StationsTracksMap({
   // Fit the network once its pins are ready; a network tab press (fitNonce) refits.
   useEffect(() => {
     const instance = mapRef.current
-    if (!instance || !dataReady || editingStation) return
+    if (!instance || !dataReady || editingStation || viewMode === 'markers') return
     const key = `${networkView}:${fitNonce}`
     if (fitKeyRef.current === key) return
     if (fitKeyRef.current && fitKeyRef.current.split(':')[0] === networkView && fitKeyRef.current !== key) {
@@ -343,7 +431,7 @@ export default function StationsTracksMap({
     const bounds = new maplibregl.LngLatBounds()
     points.forEach((station) => bounds.extend([station.longitude, station.latitude]))
     instance.fitBounds(bounds, { padding: { top: 60, left: 60, right: 60, bottom: 40 }, maxZoom: STATIONS_MAP_FIT_MAX_ZOOM, duration: 0 })
-  }, [map, dataReady, publishedStations, networkView, fitNonce, editingStation])
+  }, [map, dataReady, publishedStations, networkView, fitNonce, editingStation, viewMode])
 
   // A station picked from the list or search comes into view.
   useEffect(() => {
@@ -370,6 +458,80 @@ export default function StationsTracksMap({
     if (!instance || !platformFocus) return
     instance.flyTo({ center: [platformFocus.lng, platformFocus.lat], zoom: Math.max(instance.getZoom(), 18), duration: 500 })
   }, [platformFocus])
+
+  const liveCollection = useMemo(
+    () =>
+      ({
+        type: 'FeatureCollection',
+        features: liveMarkers.map((marker) => ({
+          type: 'Feature',
+          properties: {
+            id: marker.id,
+            kind: marker.kind,
+            source: marker.source,
+            changed: Boolean(marker.changed),
+            selected: marker.id === selectedMarkerId,
+          },
+          geometry: { type: 'Point', coordinates: [marker.lng, marker.lat] },
+        })),
+      }) as GeoJSON.FeatureCollection,
+    [liveMarkers, selectedMarkerId],
+  )
+  useEffect(() => {
+    liveDataRef.current = liveCollection
+    const source = mapRef.current?.getSource('live-markers') as GeoJSONSource | undefined
+    source?.setData(liveCollection)
+  }, [liveCollection, map])
+
+  useEffect(() => {
+    viewModeRef.current = viewMode
+    const instance = mapRef.current
+    if (!instance) return
+    const showStations = viewMode === 'stations'
+    const apply = () => {
+      for (const id of ['stations-hit', 'stations-dots']) {
+        if (instance.getLayer(id)) instance.setLayoutProperty(id, 'visibility', showStations ? 'visible' : 'none')
+      }
+      for (const id of ['live-hit', 'live-dots']) {
+        if (instance.getLayer(id)) instance.setLayoutProperty(id, 'visibility', showStations ? 'none' : 'visible')
+      }
+    }
+    apply()
+    if (!showStations) {
+      const bounds = instance.getBounds()
+      handlers.current.onViewportChange?.(
+        { west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() },
+        instance.getZoom(),
+      )
+    }
+  }, [viewMode, map])
+
+  // The selected live marker is the draggable one.
+  const selectedLive = liveMarkers.find((marker) => marker.id === selectedMarkerId) ?? null
+  const liveLat = selectedLive?.lat
+  const liveLng = selectedLive?.lng
+  useEffect(() => {
+    const instance = mapRef.current
+    if (!instance) return
+    if (viewMode !== 'markers' || !selectedMarkerId || liveLat == null || liveLng == null) {
+      liveMarkerRef.current?.remove()
+      liveMarkerRef.current = null
+      return
+    }
+    const existing = liveMarkerRef.current
+    if (existing) {
+      existing.setLngLat([liveLng, liveLat])
+      return
+    }
+    const element = document.createElement('div')
+    element.className = 'live-marker-pin'
+    const marker = new maplibregl.Marker({ element, draggable: true }).setLngLat([liveLng, liveLat]).addTo(instance)
+    marker.on('dragend', () => {
+      const at = marker.getLngLat()
+      handlers.current.onMarkerMove?.(selectedMarkerId, { lat: at.lat, lng: at.lng })
+    })
+    liveMarkerRef.current = marker
+  }, [map, viewMode, selectedMarkerId, liveLat, liveLng])
 
   useEffect(() => {
     const instance = mapRef.current
@@ -466,6 +628,15 @@ export default function StationsTracksMap({
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
     )
   }
+
+  useEffect(() => {
+    if (!addMarkerMode) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') handlers.current.onAddMarkerModeChange?.(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [addMarkerMode])
 
   useEffect(() => {
     if (!addStationMode) return

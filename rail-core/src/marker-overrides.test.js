@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { osgbToWgs84, wgs84ToOsgb } from "./osgb.js";
+
+test("wgs84ToOsgb inverts osgbToWgs84", () => {
+  const wgs = osgbToWgs84(530000, 183000);
+  const grid = wgs84ToOsgb(wgs.lat, wgs.lon);
+  assert.ok(Math.abs(grid.e - 530000) < 1);
+  assert.ok(Math.abs(grid.n - 183000) < 1);
+});
+
+test("overrides replace an imported point, add custom points and survive being listed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "markers-"));
+  const file = join(dir, "overrides.json");
+  const mirror = join(dir, "mirror.json");
+  process.env.MARKER_OVERRIDES_PATH = file;
+  process.env.MARKER_OVERRIDES_MIRROR_PATHS = mirror;
+  const mod = await import(`./marker-overrides.js?case=${Date.now()}`);
+  const catalog = {
+    prepare: () => ({
+      all: () => [
+        { id: "HGBYIS", lat: 51.546, lng: -0.104, name: "Highbury & Islington", crs: "HHY" },
+        { id: "JUNC1", lat: 51.5, lng: -0.1, name: "", crs: null },
+      ],
+    }),
+  };
+  assert.equal(mod.saveMarkers({ points: [{ lat: 51.5, lng: -0.1 }] }).error, "a point needs an id or custom: true");
+  assert.equal(mod.saveMarkers({ points: [{ id: "JUNC1", lat: 10, lng: 10 }] }).error, "each point needs a lat and lng inside Great Britain");
+  const saved = mod.saveMarkers({
+    points: [
+      { id: "junc1", lat: 51.5001, lng: -0.1002, kind: "junction", name: "Test junction" },
+      { custom: true, lat: 51.51, lng: -0.11, kind: "signal", name: "Signal A1" },
+    ],
+  });
+  assert.equal(saved.ok, true);
+  assert.equal(saved.mirrored, 1);
+  const body = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(body.points.JUNC1.lat, 51.5001);
+  assert.equal(Object.values(body.points).filter((p) => p.custom).length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(mirror, "utf8")), body);
+  const markers = mod.listMarkers(catalog, { west: -1, south: 51, east: 0, north: 52 });
+  const junc = markers.find((m) => m.id === "JUNC1");
+  assert.equal(junc.source, "override");
+  assert.equal(junc.importedLat, 51.5);
+  assert.ok(markers.some((m) => m.source === "custom" && m.kind === "signal"));
+  assert.ok(mod.overrideGrid("JUNC1"));
+  assert.equal(mod.overrideGrid(Object.keys(body.points).find((id) => id.startsWith("CP"))), null);
+  assert.equal(mod.overridesForSite().JUNC1[0], 51.5001);
+  mod.saveMarkers({ remove: ["JUNC1"] });
+  assert.equal(mod.listMarkers(catalog, { west: -1, south: 51, east: 0, north: 52 }).find((m) => m.id === "JUNC1").source, "imported");
+  writeFileSync(file, "not json");
+  assert.deepEqual(mod.overridesForSite(), {});
+  delete process.env.MARKER_OVERRIDES_MIRROR_PATHS;
+});

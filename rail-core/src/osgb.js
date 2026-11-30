@@ -69,3 +69,34 @@ export function osgbToWgs84(easting, northing) {
   const dLon = 0.00005;
   return { lat: latDeg + dLat, lon: lonDeg + dLon };
 }
+
+/**
+ * WGS84 lat/lon → OSGB36 National Grid. The inverse of osgbToWgs84, so a point
+ * placed on the map lands back on the same coordinate. @returns {{ e: number, n: number } | null}
+ */
+export function wgs84ToOsgb(lat, lon) {
+  const latDeg = Number(lat) + 0.000013;
+  const lonDeg = Number(lon) - 0.00005;
+  if (!Number.isFinite(latDeg) || !Number.isFinite(lonDeg)) return null;
+  const phi = (latDeg * Math.PI) / 180;
+  const lambda = (lonDeg * Math.PI) / 180;
+  const sinPhi = Math.sin(phi);
+  const cosPhi = Math.cos(phi);
+  const tanPhi = Math.tan(phi);
+  const nu = (a * F0) / Math.sqrt(1 - e2 * sinPhi * sinPhi);
+  const rho = (a * F0 * (1 - e2)) / Math.pow(1 - e2 * sinPhi * sinPhi, 1.5);
+  const eta2 = nu / rho - 1;
+  const M = marc(phi);
+  const I = M + N0;
+  const II = (nu / 2) * sinPhi * cosPhi;
+  const III = (nu / 24) * sinPhi * cosPhi ** 3 * (5 - tanPhi ** 2 + 9 * eta2);
+  const IIIA = (nu / 720) * sinPhi * cosPhi ** 5 * (61 - 58 * tanPhi ** 2 + tanPhi ** 4);
+  const IV = nu * cosPhi;
+  const V = (nu / 6) * cosPhi ** 3 * (nu / rho - tanPhi ** 2);
+  const VI = (nu / 120) * cosPhi ** 5 * (5 - 18 * tanPhi ** 2 + tanPhi ** 4 + 14 * eta2 - 58 * tanPhi ** 2 * eta2);
+  const dL = lambda - lon0;
+  const N = I + II * dL ** 2 + III * dL ** 4 + IIIA * dL ** 6;
+  const E = E0 + IV * dL + V * dL ** 3 + VI * dL ** 5;
+  if (E < 0 || E > 800000 || N < 0 || N > 1400000) return null;
+  return { e: E, n: N };
+}

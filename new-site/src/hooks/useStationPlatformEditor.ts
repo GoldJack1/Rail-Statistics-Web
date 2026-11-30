@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { fetchDarwin } from '@/utils/darwinReadyFetch'
-import { isLocalDevLoginBypassEnabled } from '@/utils/localDevFlags'
+import { adminIdToken } from '@/utils/adminIdToken'
 
 const WITHIN_M = 500
 
@@ -21,13 +21,6 @@ function pointOf(value: unknown): { lat: number; lng: number } | null {
     if (Number.isFinite(at.lat) && Number.isFinite(at.lng)) return { lat: Number(at.lat), lng: Number(at.lng) }
   }
   return Number.isFinite(raw.lat) && Number.isFinite(raw.lng) ? { lat: Number(raw.lat), lng: Number(raw.lng) } : null
-}
-
-async function idToken(): Promise<string> {
-  if (isLocalDevLoginBypassEnabled()) return ''
-  const firebase = await import('@/services/firebase')
-  await firebase.initializeFirebase()
-  return (await firebase.getFirebaseAuth()?.currentUser?.getIdToken()) ?? ''
 }
 
 /**
@@ -100,7 +93,7 @@ export function useStationPlatformEditor(station: PlatformEditorStation | null) 
     setSaving(true)
     setMessage('')
     try {
-      const token = await idToken()
+      const token = await adminIdToken()
       const response = await fetch('/api/darwin/admin/platform-fixes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },

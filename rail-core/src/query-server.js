@@ -23,6 +23,7 @@ import { consistDocument, consistFromOrigin, endOfDayMilesForUnit, lookupConsist
 import { ensurePassengerRail, passengerRailRevision, routePassengerJourney } from "./passenger-rail.js";
 import { platformCoords } from "./quai-platforms.js";
 import { readPlatformRules, savePlatformFixes } from "./platform-rules.js";
+import { listMarkers, overrideGrid, overridesForSite, saveMarkers } from "./marker-overrides.js";
 import { serviceRoute } from "./service-route.js";
 import { serveDrawing } from "./drawings-route.js";
 import { drawingsForTrain } from "./drawings-index.js";
@@ -991,6 +992,11 @@ async function computeServiceDetail(ymd, rid, atRaw, hop = 0) {
       const key = String(tiploc || "").toUpperCase();
       if (!key) return null;
       if (geoCache.has(key)) return geoCache.get(key);
+      const moved = overrideGrid(key);
+      if (moved) {
+        geoCache.set(key, moved);
+        return moved;
+      }
       const row = geoStmt?.get(key);
       const point = row?.e == null || row?.n == null ? null : { e: Number(row.e), n: Number(row.n) };
       geoCache.set(key, point);
@@ -1491,6 +1497,29 @@ const server = createServer(async (req, res) => {
         return;
       }
       json(res, 200, saved, { "cache-control": "no-store" });
+      return;
+    }
+    if (url.pathname === "/api/admin/markers" && req.method === "GET") {
+      const [west, south, east, north] = String(url.searchParams.get("bbox") || "").split(",").map(Number);
+      if (![west, south, east, north].every(Number.isFinite) || east - west > 3 || north - south > 3) {
+        json(res, 400, { error: "bbox must be west,south,east,north and under 3 degrees across" }, { "cache-control": "no-store" });
+        return;
+      }
+      json(res, 200, { markers: listMarkers(catalog, { west, south, east, north }) }, { "cache-control": "no-store" });
+      return;
+    }
+    if (url.pathname === "/api/admin/markers" && req.method === "POST") {
+      // The site proxy only forwards this after checking the caller is a station editor.
+      const saved = saveMarkers(await readJson(req, 64_000));
+      if (saved.error) {
+        json(res, 400, { error: saved.error }, { "cache-control": "no-store" });
+        return;
+      }
+      json(res, 200, saved, { "cache-control": "no-store" });
+      return;
+    }
+    if (url.pathname === "/api/marker-overrides" && req.method === "GET") {
+      json(res, 200, { points: overridesForSite() }, { "cache-control": "public, max-age=60" });
       return;
     }
     if (url.pathname === "/api/platform-rules" && req.method === "GET") {
