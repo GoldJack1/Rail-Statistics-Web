@@ -36,7 +36,6 @@ import { useIsStationEditor } from '@/hooks/useIsStationEditor'
 import { useStationPlatformEditor, type PlatformEditorStation } from '@/hooks/useStationPlatformEditor'
 import StationPlatformEditorPanel from '@/components/maps/StationPlatformEditorPanel'
 import LiveMarkersPanel, { type AdminMapView } from '@/components/maps/LiveMarkersPanel'
-import { useJunctionDetect } from '@/hooks/useJunctionDetect'
 import { useResizableSidebar } from '@/hooks/useResizableSidebar'
 import { useLiveMarkers, type LiveMarkerKind } from '@/hooks/useLiveMarkers'
 import { useStationAdminSidebarSections } from '@/hooks/useStationAdminSidebarSections'
@@ -106,7 +105,6 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const [requestedAdminView, setAdminView] = useState<AdminMapView>('stations')
   const [addMarkerMode, setAddMarkerMode] = useState(false)
   const liveMarkers = useLiveMarkers()
-  const junctionDetect = useJunctionDetect(liveMarkers.refresh)
   const [gateDrawing, setGateDrawing] = useState(false)
   const [gateFirst, setGateFirst] = useState<[number, number] | null>(null)
   const selectedMarkerId = liveMarkers.selectedId
@@ -645,7 +643,6 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                     drawing: gateDrawing,
                     waitingForSecond: gateFirst !== null,
                     onDraw: () => {
-                      junctionDetect.cancel()
                       setAddMarkerMode(false)
                       setGateFirst(null)
                       setGateDrawing(true)
@@ -654,25 +651,6 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                     onClear: () => {
                       if (liveMarkers.selectedId) liveMarkers.edit(liveMarkers.selectedId, { gate: null })
                     },
-                  }}
-                  detect={{
-                    drawing: junctionDetect.drawing,
-                    vertexCount: junctionDetect.vertices.length,
-                    proposals: junctionDetect.proposals,
-                    detecting: junctionDetect.detecting,
-                    saving: junctionDetect.saving,
-                    message: junctionDetect.message,
-                    reviewed: junctionDetect.reviewed,
-                    onStart: () => {
-                      setAddMarkerMode(false)
-                      junctionDetect.start()
-                    },
-                    onCancel: junctionDetect.cancel,
-                    onUndo: junctionDetect.undoVertex,
-                    onFinish: () => void junctionDetect.detect(junctionDetect.vertices),
-                    onToggle: junctionDetect.toggle,
-                    onSetAll: junctionDetect.setAll,
-                    onSave: (prefix) => void junctionDetect.saveChecked(prefix),
                   }}
                 />
               ) : null}
@@ -777,13 +755,6 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 gateDrawActive={gateDrawing}
                 gateFirst={gateFirst}
                 onGatePoint={addGatePoint}
-                drawActive={junctionDetect.drawing}
-                drawVertices={junctionDetect.vertices}
-                onDrawVertex={junctionDetect.addVertex}
-                onDrawFinish={() => void junctionDetect.detect(junctionDetect.vertices)}
-                onDrawCancel={junctionDetect.cancel}
-                proposals={junctionDetect.proposals}
-                onProposalToggle={junctionDetect.toggle}
                 onAddMarkerAt={liveMarkers.add}
                 onAddMarkerModeChange={setAddMarkerMode}
                 stationPin={platformStation ? (stationMove ?? { lat: platformStation.latitude, lng: platformStation.longitude }) : null}

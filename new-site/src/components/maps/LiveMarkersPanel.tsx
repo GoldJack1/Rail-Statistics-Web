@@ -5,8 +5,6 @@ import { BUTWideButton } from '../buttons'
 import { TXTINPWideButton } from '../textInputs'
 import SidebarDropdownSection from '../misc/SidebarDropdownSection/SidebarDropdownSection'
 import type { LiveMarker, LiveMarkerKind } from '@/hooks/useLiveMarkers'
-import type { JunctionProposal } from '@/hooks/useJunctionDetect'
-import { useState } from 'react'
 import './StationPlatformEditor.css'
 
 const KINDS: Array<{ id: LiveMarkerKind; label: string }> = [
@@ -43,7 +41,6 @@ export default function LiveMarkersPanel({
   onSave,
   onRemove,
   onDiscard,
-  detect,
   gate,
 }: {
   view: AdminMapView
@@ -70,25 +67,8 @@ export default function LiveMarkersPanel({
     onCancel: () => void
     onClear: () => void
   }
-  detect: {
-    drawing: boolean
-    vertexCount: number
-    proposals: JunctionProposal[]
-    detecting: boolean
-    saving: boolean
-    message: string
-    reviewed: boolean
-    onStart: () => void
-    onCancel: () => void
-    onUndo: () => void
-    onFinish: () => void
-    onToggle: (id: number) => void
-    onSetAll: (checked: boolean) => void
-    onSave: (namePrefix: string) => void
-  }
 }) {
-  const [namePrefix, setNamePrefix] = useState('')
-  const chosen = detect.proposals.filter((item) => item.checked).length
+
   return (
     <SidebarDropdownSection title="Admin map view" expanded onExpandedChange={() => {}}>
       <div className="station-platform-editor__panel">
@@ -124,68 +104,6 @@ export default function LiveMarkersPanel({
             <BUTWideButton type="button" width="fill" pressed={addMode} onClick={() => onAddModeChange(!addMode)}>
               {addMode ? 'Click the map to place… (Esc)' : 'Add marker'}
             </BUTWideButton>
-            <div className="station-platform-editor__station">
-              <strong>Find junctions</strong>
-              {detect.drawing ? (
-                <>
-                  <span className="station-platform-editor__hint">
-                    Click the map to outline an area ({detect.vertexCount} points). Click the first point again or press Finish to detect. Esc cancels.
-                  </span>
-                  <span className="station-platform-editor__actions">
-                    <BUTWideButton type="button" width="fill" onClick={detect.onFinish} disabled={detect.vertexCount < 3}>Finish</BUTWideButton>
-                    <BUTWideButton type="button" width="fill" onClick={detect.onUndo} disabled={detect.vertexCount === 0}>Undo</BUTWideButton>
-                    <BUTWideButton type="button" width="fill" onClick={detect.onCancel}>Cancel</BUTWideButton>
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className="station-platform-editor__hint">
-                    Outline an area and every place the lines split or join in it is proposed as a junction.
-                  </span>
-                  <BUTWideButton type="button" width="fill" onClick={detect.onStart} disabled={detect.detecting || detect.saving}>
-                    {detect.detecting ? 'Detecting…' : detect.reviewed ? 'Draw another area' : 'Draw area to find junctions'}
-                  </BUTWideButton>
-                </>
-              )}
-              {detect.proposals.length ? (
-                <>
-                  <span className="station-platform-editor__hint">
-                    {detect.proposals.length} found, {chosen} ticked. Ones near an existing marker start unticked.
-                  </span>
-                  <span className="station-platform-editor__actions">
-                    <BUTWideButton type="button" width="fill" onClick={() => detect.onSetAll(true)}>Tick all</BUTWideButton>
-                    <BUTWideButton type="button" width="fill" onClick={() => detect.onSetAll(false)}>Untick all</BUTWideButton>
-                  </span>
-                  <div className="stations-date-opened-checklist" role="group" aria-label="Proposed junctions">
-                    {detect.proposals.map((item) => (
-                      <label key={item.id} className="stations-date-opened-checklist__item">
-                        <span className="stations-date-opened-checklist__control">
-                          <input type="checkbox" checked={item.checked} onChange={() => detect.onToggle(item.id)} />
-                          <span className="stations-date-opened-checklist__box" aria-hidden>
-                            <Check className="stations-date-opened-checklist__check" size={12} weight="bold" />
-                          </span>
-                        </span>
-                        <span>
-                          Junction {item.id} · {item.switches} switch{item.switches === 1 ? '' : 'es'}
-                          {item.existing ? ` · near ${item.existing.name || item.existing.id} (${item.existing.metres} m)` : ''}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                  <TXTINPWideButton
-                    value={namePrefix}
-                    onChange={setNamePrefix}
-                    placeholder="Name prefix (optional)"
-                    ariaLabel="Name prefix for the new junctions"
-                    maxLength={60}
-                  />
-                  <BUTWideButton type="button" width="fill" onClick={() => detect.onSave(namePrefix)} disabled={detect.saving || chosen === 0}>
-                    {detect.saving ? 'Saving…' : `Save ${chosen} junction${chosen === 1 ? '' : 's'}`}
-                  </BUTWideButton>
-                </>
-              ) : null}
-              {detect.message ? <span role="status" className="station-platform-editor__message">{detect.message}</span> : null}
-            </div>
             {selected ? (
               <div className="station-platform-editor__station">
                 <strong>{selected.isNew ? 'New marker' : selected.id}</strong>
