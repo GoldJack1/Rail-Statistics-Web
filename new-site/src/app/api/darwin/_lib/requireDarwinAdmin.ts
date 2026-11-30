@@ -50,3 +50,27 @@ export async function requireDarwinAdmin(request: Request): Promise<EditorCheck 
   if (!idToken) return { ok: false, error: 'Admin sign-in required.' }
   return verifyCatalogueStationEditor(idToken)
 }
+
+const editorCache = new Map<string, number>()
+const EDITOR_CACHE_MS = 5 * 60 * 1000
+
+/**
+ * The same check, remembered for a few minutes per token. A map asks for dozens of tiles at
+ * once, and each would otherwise be a call to Google's identity service.
+ */
+export async function requireDarwinAdminCached(request: Request): Promise<EditorCheck | null> {
+  if (isLocalDevLoginBypassEnabled()) return null
+  const auth = request.headers.get('authorization') || ''
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
+  if (!token) return { ok: false, error: 'Admin sign-in required.' }
+  const until = editorCache.get(token)
+  if (until && until > Date.now()) return null
+  const checked = await verifyCatalogueStationEditor(token)
+  if (!checked.ok) {
+    editorCache.delete(token)
+    return checked
+  }
+  if (editorCache.size > 200) editorCache.clear()
+  editorCache.set(token, Date.now() + EDITOR_CACHE_MS)
+  return null
+}

@@ -27,10 +27,12 @@ import { LIGHTRAIL_COLLECTION_ID } from '../../utils/lightRailStationFields'
 import { isStationVisibleInTimelineStep, type SuperTramTimelineCutoff } from '../../utils/superTramTimeline'
 import { STATIONS_MAP_EMPTY_CENTER, STATIONS_MAP_FIT_MAX_ZOOM, STATIONS_MAP_SINGLE_STATION_ZOOM } from '../../utils/mapsFitBounds'
 import { linkedVertices, snapToTracks, snapWithin, metresPerPixel, type LinkedVertex } from '../../utils/trackSnap'
+import { adminIdToken } from '../../utils/adminIdToken'
 import { ensureOrmSmoothProtocol } from '../../utils/ormSmoothTiles'
 import {
   canonicalTracksBasemap,
   OPENRAILWAYMAP_MAX_ZOOM,
+  TRACKS_ADMIN_BASEMAP_GROUP,
   TRACKS_BASEMAP_GROUPS,
   TRACKS_RAIL_CREDIT,
   tracksBasemapCredit,
@@ -125,6 +127,8 @@ interface StationsTracksMapProps {
   /** Draggable marker for the station itself while editing. */
   stationPin?: { lat: number; lng: number } | null
   onStationMove?: (at: { lat: number; lng: number }) => void
+  /** Station editors: offer the Google satellite style. It is never saved as the shared choice. */
+  allowGoogleBasemap?: boolean
   /** Admin: show live data markers instead of stations. */
   viewMode?: 'stations' | 'markers' | 'track'
   liveMarkers?: LiveMarker[]
@@ -184,6 +188,7 @@ export default function StationsTracksMap({
   platformFocus = null,
   stationPin = null,
   onStationMove,
+  allowGoogleBasemap = false,
   viewMode = 'stations',
   liveMarkers = NO_MARKERS,
   selectedMarkerId = null,
@@ -215,8 +220,11 @@ export default function StationsTracksMap({
   const [map, setMap] = useState<MapLibreMap | null>(null)
   const [zoom, setZoom] = useState(5)
   const [basemap, setBasemap] = useState<TracksBasemap>(storedBasemap)
-  const basemapRef = useRef(basemap)
-  const appliedBasemapRef = useRef(basemap)
+  const shownBasemap: TracksBasemap = basemap === 'google' && !allowGoogleBasemap ? 'detailed' : basemap
+  const basemapRef = useRef(shownBasemap)
+  const googleTokenRef = useRef('')
+  const [googleNote, setGoogleNote] = useState('')
+  const appliedBasemapRef = useRef(shownBasemap)
   const [layersOpen, setLayersOpen] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [immersive, setImmersive] = useState(false)
@@ -305,6 +313,11 @@ export default function StationsTracksMap({
       maxCanvasSize: [8192, 8192],
       attributionControl: false,
       fadeDuration: 0,
+      // Google tiles come through our server, which only serves them to a signed-in station editor.
+      transformRequest: (url) =>
+        url.includes('/api/google-satellite/') && googleTokenRef.current
+          ? { url, headers: { Authorization: `Bearer ${googleTokenRef.current}` } }
+          : { url },
     })
     mapRef.current = instance
     instance.on('zoom', () => setZoom(instance.getZoom()))
@@ -549,11 +562,28 @@ export default function StationsTracksMap({
 
   // The map starts on this style, so it is only set again when the choice changes.
   useEffect(() => {
-    basemapRef.current = basemap
-    if (appliedBasemapRef.current === basemap) return
-    appliedBasemapRef.current = basemap
-    mapRef.current?.setStyle(tracksMapStyle(basemap, true))
-  }, [basemap])
+    basemapRef.current = shownBasemap
+    if (appliedBasemapRef.current === shownBasemap) return
+    appliedBasemapRef.current = shownBasemap
+    mapRef.current?.setStyle(tracksMapStyle(shownBasemap, true))
+  }, [shownBasemap])
+
+  // The editor's sign-in token for the Google tile requests, kept fresh.
+  useEffect(() => {
+    if (!allowGoogleBasemap) return
+    let cancelled = false
+    const refresh = () => {
+      void adminIdToken().then((token) => {
+        if (!cancelled) googleTokenRef.current = token
+      })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 20 * 60 * 1000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [allowGoogleBasemap])
 
   // Fit the network once its pins are ready; a network tab press (fitNonce) refits.
   useEffect(() => {
@@ -1085,7 +1115,7 @@ export default function StationsTracksMap({
         ) : null}
         {children ? <MapSelectedCardDock stageRef={stageRef}>{children}</MapSelectedCardDock> : null}
         <SidePane open={layersOpen} title="Map style" onClose={() => setLayersOpen(false)}>
-          {TRACKS_BASEMAP_GROUPS.map((group) => (
+          {[...TRACKS_BASEMAP_GROUPS, ...(allowGoogleBasemap ? [TRACKS_ADMIN_BASEMAP_GROUP] : [])].map((group) => (
             <section key={group.title} className="svc-journey-map__layer-group" aria-label={group.title}>
               <h3 className="svc-journey-map__layer-title">{group.title}</h3>
               <div className="svc-journey-map__layer-grid" role="radiogroup" aria-label={group.title}>
@@ -1094,9 +1124,33 @@ export default function StationsTracksMap({
                     key={item.id}
                     type="button"
                     role="radio"
-                    aria-checked={basemap === item.id}
-                    className={basemap === item.id ? 'svc-journey-map__layer-option svc-journey-map__layer-option--on' : 'svc-journey-map__layer-option'}
+                    aria-checked={shownBasemap === item.id}
+                    className={shownBasemap === item.id ? 'svc-journey-map__layer-option svc-journey-map__layer-option--on' : 'svc-journey-map__layer-option'}
                     onClick={() => {
+                      if (item.id === 'google') {
+                        // Not saved as the shared choice: the service pages must not start on it.
+                        setGoogleNote('')
+                        void (async () => {
+                          const token = await adminIdToken()
+                          googleTokenRef.current = token
+                          const response = await fetch('/api/google-satellite/status', {
+                            headers: token ? { Authorization: `Bearer ${token}` } : {},
+                            cache: 'no-store',
+                          }).catch(() => null)
+                          const body = (await response?.json().catch(() => null)) as { configured?: boolean } | null
+                          if (!response?.ok || !body?.configured) {
+                            setGoogleNote(
+                              response?.ok
+                                ? 'Google satellite is not set up on this site yet. It needs GOOGLE_MAPS_TILES_KEY on the server.'
+                                : 'Google satellite is for signed-in station editors.',
+                            )
+                            return
+                          }
+                          setBasemap('google')
+                          setLayersOpen(false)
+                        })()
+                        return
+                      }
                       try {
                         localStorage.setItem(BASEMAP_KEY, item.id)
                       } catch {
@@ -1107,13 +1161,14 @@ export default function StationsTracksMap({
                     }}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img className="svc-journey-map__layer-swatch" src={`/map-styles/${item.id}.jpg`} alt="" />
+                    <img className="svc-journey-map__layer-swatch" src={`/map-styles/${item.id === 'google' ? 'satellite' : item.id}.jpg`} alt="" />
                     {item.label}
                   </button>
                 ))}
               </div>
             </section>
           ))}
+          {googleNote ? <p className="lm-muted" role="status">{googleNote}</p> : null}
         </SidePane>
         {map
           ? createPortal(
@@ -1145,7 +1200,7 @@ export default function StationsTracksMap({
                   </div>
                 </div>
                 <p className="svc-journey-map__imagery">
-                  {[tracksBasemapCredit(basemap), TRACKS_RAIL_CREDIT].filter(Boolean).join('\n')}
+                  {[tracksBasemapCredit(shownBasemap), TRACKS_RAIL_CREDIT].filter(Boolean).join('\n')}
                 </p>
                 <div className="map-user-location">
                   <BUTCircleButton

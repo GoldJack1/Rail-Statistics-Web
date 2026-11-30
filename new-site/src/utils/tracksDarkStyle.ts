@@ -32,6 +32,8 @@ export type TracksBasemap =
   | 'night'
   | 'live'
   | 'railway'
+  /** Google satellite through our server. Station editors only. */
+  | 'google'
 
 const BASEMAP_IDS = new Set<string>([
   'clean',
@@ -47,6 +49,7 @@ const BASEMAP_IDS = new Set<string>([
   'night',
   'live',
   'railway',
+  'google',
 ])
 
 /** The OpenRailwayMap standard overlay is drawn through zoom 19. */
@@ -74,6 +77,12 @@ export function canonicalTracksBasemap(value: string | null | undefined): Tracks
 export type TracksBasemapChoice = {
   id: TracksBasemap
   label: string
+}
+
+/** The admin-only choices, offered to station editors on top of the public groups. */
+export const TRACKS_ADMIN_BASEMAP_GROUP: { title: string; styles: TracksBasemapChoice[] } = {
+  title: 'Admin',
+  styles: [{ id: 'google', label: 'Google satellite' }],
 }
 
 export const TRACKS_BASEMAP_GROUPS: Array<{ title: string; styles: TracksBasemapChoice[] }> = [
@@ -114,7 +123,7 @@ const PAPER_LAYERS = new Set([
 ])
 
 const ELEVATION = new Set<TracksBasemap>(['relief', 'atlas', 'signal'])
-const SPACE = new Set<TracksBasemap>(['satellite', 'night', 'live'])
+const SPACE = new Set<TracksBasemap>(['satellite', 'night', 'live', 'google'])
 
 export function tracksRouteOnDark(basemap: TracksBasemap): boolean {
   return basemap === 'dark' || basemap === 'night'
@@ -126,6 +135,7 @@ export function tracksRouteCasing(basemap: TracksBasemap): boolean {
 
 export function tracksBasemapCredit(basemap: TracksBasemap): string | null {
   if (basemap === 'satellite') return 'Imagery © Esri, Maxar, Earthstar Geographics'
+  if (basemap === 'google') return 'Imagery © Google'
   if (basemap === 'night') return 'Night lights © NASA Earth Observatory'
   if (basemap === 'live') return 'Imagery © NASA EOSDIS'
   if (ELEVATION.has(basemap)) return 'Terrain © Mapzen, USGS, NOAA'
@@ -137,7 +147,7 @@ export const TRACKS_RAIL_CREDIT = 'Rail lines © OpenRailwayMap © OpenStreetMap
 
 /** Black on a light map, light gray on a dark map or on imagery. */
 export function tracksRailInk(basemap: TracksBasemap): string {
-  if (basemap === 'dark' || basemap === 'night' || basemap === 'satellite' || basemap === 'live') return '#cccccc'
+  if (basemap === 'dark' || basemap === 'night' || basemap === 'satellite' || basemap === 'live' || basemap === 'google') return '#cccccc'
   return '#000000'
 }
 
@@ -282,7 +292,7 @@ function detailedFlavor(): Flavor {
 
 function flavorFor(basemap: TracksBasemap): Flavor {
   if (basemap === 'dark' || basemap === 'night') return tracksFlavor()
-  if (basemap === 'detailed' || basemap === 'satellite' || basemap === 'live') return detailedFlavor()
+  if (basemap === 'detailed' || basemap === 'satellite' || basemap === 'live' || basemap === 'google') return detailedFlavor()
   if (basemap === 'relief') return paperFlavor('#f4f2ec', '#cedae0', '#3a4038', '#f7f6f1')
   if (basemap === 'atlas') return paperFlavor('#b2ca99', '#92b6c3', '#1d3a4a', '#e7f0e4')
   if (basemap === 'signal') return paperFlavor('#f5e962', '#8ecfea', '#1c1c1c', '#f8f3a4')
@@ -405,9 +415,27 @@ function vectorBase(basemap: TracksBasemap): StyleSpecification {
   }
 }
 
-function spaceStyle(basemap: 'satellite' | 'night' | 'live'): StyleSpecification {
+function spaceStyle(basemap: 'satellite' | 'night' | 'live' | 'google'): StyleSpecification {
   const base = vectorBase(basemap)
   const labels = (base.layers ?? []).filter((layer) => layer.type === 'symbol')
+  if (basemap === 'google') {
+    return {
+      version: 8,
+      glyphs: GLYPHS,
+      sprite: SPRITE.light,
+      sources: {
+        ...base.sources,
+        google: {
+          type: 'raster',
+          tiles: [`${siteOrigin()}/api/google-satellite/{z}/{x}/{y}`],
+          tileSize: 256,
+          maxzoom: 21,
+          attribution: 'Imagery © Google',
+        },
+      },
+      layers: [{ id: 'google', type: 'raster', source: 'google' }, ...labels],
+    }
+  }
   if (basemap === 'satellite') {
     return {
       version: 8,
@@ -573,7 +601,7 @@ function withRailwayOverlay(base: StyleSpecification, ink: string): StyleSpecifi
 /** One MapLibre style for each entry in the service-map picker. `rails` draws the track overlay. */
 export function tracksMapStyle(basemap: TracksBasemap | TracksMapTheme, rails = false): StyleSpecification {
   const id: TracksBasemap = basemap === 'light' || basemap === 'railway' ? 'detailed' : basemap
-  const base = id === 'satellite' || id === 'night' || id === 'live' ? spaceStyle(id) : vectorBase(id)
+  const base = id === 'satellite' || id === 'night' || id === 'live' || id === 'google' ? spaceStyle(id) : vectorBase(id)
   if (!rails && basemap !== 'railway') return base
   return withRailwayOverlay(base, tracksRailInk(id))
 }

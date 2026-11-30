@@ -786,6 +786,7 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 fitNonce={mapFitNonce}
                 dataReady={dataReady}
                 editingStation={adminView === 'stations' ? platformStation : null}
+                allowGoogleBasemap={canEditMarkers}
                 viewMode={adminView}
                 liveMarkers={shownMarkers}
                 selectedMarkerId={liveMarkers.selectedId}
