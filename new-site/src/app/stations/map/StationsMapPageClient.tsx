@@ -32,6 +32,7 @@ import { isValidStationCoordinate } from '@/utils/stationCoordinates'
 import { countPendingChangesForCollection } from '@/utils/pendingChangesByCollection'
 import { pathnameForReviewPendingSource } from '@/utils/reviewPendingNavigation'
 import { useStationAdminMode } from '@/hooks/useStationAdminMode'
+import { useIsStationEditor } from '@/hooks/useIsStationEditor'
 import { useStationAdminSidebarSections } from '@/hooks/useStationAdminSidebarSections'
 import { useMapsTimelineSession } from '@/hooks/useMapsTimelineSession'
 import { useMapPageChromeScrollSnap } from '@/hooks/useMapPageChromeScrollSnap'
@@ -54,6 +55,8 @@ import { setNewStationNavigationState } from '@/utils/clientNavigationState'
 import '../../admin/stations/StationsPageRefactored.css'
 import './StationsMapPage.css'
 import './StationsMapTimeline.css'
+
+const StationPlatformEditor = dynamic(() => import('@/components/maps/StationPlatformEditor'), { ssr: false })
 
 const StationsOsmMap = dynamic(() => import('@/components/maps/StationsOsmMap'), {
   ssr: false,
@@ -87,6 +90,8 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const [selectedStation, setSelectedStation] = useState<Station | null>(null)
   // sessionStorage must restore after mount to avoid SSR hydration mismatches
   const [isEditMode, setIsEditMode] = useState(false)
+  const [platformEditorOpen, setPlatformEditorOpen] = useState(false)
+  const { isEditor: isStationEditor } = useIsStationEditor()
   const [isAddStationMode, setIsAddStationMode] = useState(false)
   const [stationDetailsLoading, setStationDetailsLoading] = useState(false)
   const [mapFitNonce, setMapFitNonce] = useState(0)
@@ -591,6 +596,22 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 />
               </StationsOsmMap>
             )}
+            {isAdminMode && isStationEditor && selectedStation && !platformEditorOpen ? (
+              <button
+                type="button"
+                className="station-platform-editor__open"
+                onClick={() => setPlatformEditorOpen(true)}
+              >
+                Edit platforms
+              </button>
+            ) : null}
+            {platformEditorOpen && selectedStation ? (
+              <StationPlatformEditor
+                key={getStationMapKey(selectedStation)}
+                station={{ name: selectedStation.stationName, latitude: selectedStation.latitude, longitude: selectedStation.longitude }}
+                onClose={() => setPlatformEditorOpen(false)}
+              />
+            ) : null}
           </main>
           {!shouldGateAllNetworks && (
             <StationsMapTimelineFloat

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -37,4 +37,31 @@ test("a stand fix replaces that platform and a missing rules file stays empty", 
   assert.equal(huddersfield["roads~4A"], undefined);
   assert.deepEqual(huddersfield["roads~1"].stand, [53.647739, -1.785214]);
   assert.equal(huddersfield["roads~3"].lng, -1.784417);
+});
+
+test("saving platform fixes replaces a stand at that station and keeps the rest", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "platform-save-"));
+  const fixes = join(dir, "fixes.json");
+  const mirror = join(dir, "mirror.json");
+  writeFileSync(fixes, JSON.stringify({
+    stands: [
+      { ref: "4", near: [51.546, -0.104], withinM: 300, lat: 51.5, lng: -0.1 },
+      { ref: "4", near: [53.0, -1.0], withinM: 300, lat: 53.0, lng: -1.0 },
+    ],
+    stations: [{ near: [1, 1], stands: [] }],
+  }));
+  process.env.PLATFORM_FIXES_PATH = fixes;
+  process.env.PLATFORM_FIXES_MIRROR_PATHS = mirror;
+  const mod = await import(`./platform-rules.js?save=${Date.now()}`);
+  assert.equal(mod.savePlatformFixes({ near: [51.546, -0.104], stands: [{ ref: "9", lat: 80, lng: 0 }] }).error, "platform 9 is too far from the station");
+  const result = mod.savePlatformFixes({ near: [51.546, -0.104], stands: [{ ref: "4", lat: 51.54615, lng: -0.103098 }, { ref: "7", lat: 51.545956, lng: -0.10497 }] });
+  assert.equal(result.ok, true);
+  assert.equal(result.mirrored, 1);
+  const body = JSON.parse(readFileSync(fixes, "utf8"));
+  assert.equal(body.stands.length, 3);
+  assert.equal(body.stands.find((fix) => fix.ref === "4" && fix.near[0] === 53).lat, 53);
+  assert.equal(body.stands.find((fix) => fix.ref === "4" && fix.near[0] !== 53).lat, 51.54615);
+  assert.equal(body.stations.length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(mirror, "utf8")), body);
+  delete process.env.PLATFORM_FIXES_MIRROR_PATHS;
 });

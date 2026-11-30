@@ -22,7 +22,7 @@ import { ensureDayImported, ridNeedsHsp, ridsNeedHsp, startBoardHspFill } from "
 import { consistDocument, consistFromOrigin, endOfDayMilesForUnit, lookupConsist, normalizePtacVehicles, unitIdsFromConsistRow } from "./ptac-apply.js";
 import { ensurePassengerRail, passengerRailRevision, routePassengerJourney } from "./passenger-rail.js";
 import { platformCoords } from "./quai-platforms.js";
-import { readPlatformRules } from "./platform-rules.js";
+import { readPlatformRules, savePlatformFixes } from "./platform-rules.js";
 import { serviceRoute } from "./service-route.js";
 import { serveDrawing } from "./drawings-route.js";
 import { drawingsForTrain } from "./drawings-index.js";
@@ -1481,6 +1481,16 @@ const server = createServer(async (req, res) => {
     if (url.pathname === "/api/platforms" && req.method === "GET") {
       const coords = await platformCoords(url.searchParams.get("at"));
       json(res, 200, { coords }, { "cache-control": "public, max-age=3600" });
+      return;
+    }
+    if (url.pathname === "/api/admin/platform-fixes" && req.method === "POST") {
+      // The site proxy only forwards this after checking the caller is a station editor.
+      const saved = savePlatformFixes(await readJson(req, 64_000));
+      if (saved.error) {
+        json(res, 400, { error: saved.error }, { "cache-control": "no-store" });
+        return;
+      }
+      json(res, 200, saved, { "cache-control": "no-store" });
       return;
     }
     if (url.pathname === "/api/platform-rules" && req.method === "GET") {

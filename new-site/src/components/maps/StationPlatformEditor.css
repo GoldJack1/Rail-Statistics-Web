@@ -1,0 +1,98 @@
+.station-platform-editor {
+  position: absolute;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  background: var(--background, #111);
+}
+
+.station-platform-editor__map {
+  flex: 1;
+  min-width: 0;
+}
+
+.station-platform-editor__panel {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  width: min(300px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2, rgba(30, 30, 30, 0.95));
+  color: inherit;
+  font-size: 13px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+}
+
+.station-platform-editor__hint,
+.station-platform-editor__credit {
+  opacity: 0.7;
+  font-size: 12px;
+}
+
+.station-platform-editor__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.station-platform-editor__list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.station-platform-editor__list code {
+  font-size: 11px;
+}
+
+.station-platform-editor__add,
+.station-platform-editor__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.station-platform-editor__add input {
+  flex: 1;
+  min-width: 0;
+}
+
+.station-platform-editor__pin {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 13px;
+  border: 2px solid #fff;
+  background: #d6336c;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+  cursor: grab;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+
+.station-platform-editor__open {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1000;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 0;
+  background: #d6336c;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}

@@ -47,7 +47,7 @@ const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: 
 const NO_MARKS: Record<string, { lat: number; lng: number }> = {}
 
 let pmtilesReady = false
-function ensurePmtiles() {
+export function ensurePmtiles() {
   if (pmtilesReady) return
   maplibregl.setWorkerUrl('/maplibre-gl-worker.js')
   const protocol = new Protocol()

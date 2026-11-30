@@ -6,7 +6,7 @@
  * config/platform-fixes.json places a platform number on a measured rail.
  * PLATFORM_RULES_PATH and PLATFORM_FIXES_PATH override those locations.
  */
-import { readFileSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -122,4 +122,71 @@ export function applyPlatformFixes(coords, requests) {
     }
   }
   return coords;
+}
+
+function writeFixesFile(path, body) {
+  if (existsSync(path)) copyFileSync(path, `${path}.bak`);
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(body, null, 2)}\n`);
+  renameSync(tmp, path);
+}
+
+/**
+ * Admin save from the station platform editor. `stands` are `{ ref, lat, lng }`
+ * placed at the station `near` [lat, lng]. A one-off stand for the same
+ * platform within `withinM` of that station is replaced, others are kept, and
+ * the `stations` blocks are left as they are. `remove` lists refs to delete.
+ * The file is copied to `.bak` first and replaced in one rename. Each path in
+ * PLATFORM_FIXES_MIRROR_PATHS (comma separated) gets the same file.
+ */
+export function savePlatformFixes(input) {
+  const near = Array.isArray(input?.near) ? input.near.map(Number) : [];
+  if (near.length < 2 || !near.every(Number.isFinite)) return { error: "near must be [lat, lng]" };
+  const withinM = Number(input?.withinM) > 0 ? Math.min(Number(input.withinM), 1000) : 500;
+  const stands = Array.isArray(input?.stands) ? input.stands : [];
+  const remove = new Set((Array.isArray(input?.remove) ? input.remove : []).map(refOf).filter(Boolean));
+  if (stands.length + remove.size === 0) return { error: "nothing to save" };
+  if (stands.length > 60) return { error: "too many platforms" };
+  const placed = [];
+  for (const stand of stands) {
+    const ref = refOf(stand?.ref);
+    const lat = Number(stand?.lat);
+    const lng = Number(stand?.lng);
+    if (!ref || ref.length > 6 || ref === "*" || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return { error: "each platform needs a ref, lat and lng" };
+    }
+    if (metres(lat, lng, near[0], near[1]) > 1500) return { error: `platform ${ref} is too far from the station` };
+    placed.push({ ref, lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) });
+  }
+  const touched = new Set([...placed.map((stand) => stand.ref), ...remove]);
+  let body;
+  try {
+    body = JSON.parse(readFileSync(FIXES_PATH, "utf8"));
+  } catch {
+    body = {};
+  }
+  const kept = (Array.isArray(body.stands) ? body.stands : []).filter((fix) => {
+    if (!touched.has(refOf(fix.ref))) return true;
+    return !(Array.isArray(fix.near) && metres(near[0], near[1], Number(fix.near[0]), Number(fix.near[1])) <= 1000);
+  });
+  const next = {
+    ...body,
+    stands: [
+      ...kept,
+      ...placed.map((stand) => ({ ref: stand.ref, near: [Number(near[0].toFixed(5)), Number(near[1].toFixed(5))], withinM, lat: stand.lat, lng: stand.lng })),
+    ],
+  };
+  if (!Array.isArray(next.stations)) next.stations = [];
+  writeFixesFile(FIXES_PATH, next);
+  const mirrors = String(process.env.PLATFORM_FIXES_MIRROR_PATHS || "").split(",").map((item) => item.trim()).filter(Boolean);
+  const mirrored = [];
+  for (const path of mirrors) {
+    try {
+      writeFixesFile(path, next);
+      mirrored.push(path);
+    } catch (error) {
+      console.warn("platform fixes mirror", path, error instanceof Error ? error.message : error);
+    }
+  }
+  return { ok: true, saved: placed.length, removed: remove.size, mirrored: mirrored.length };
 }
