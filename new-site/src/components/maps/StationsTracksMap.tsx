@@ -50,6 +50,10 @@ import './StationPlatformEditor.css'
 const BASEMAP_KEY = 'rs.service-map.basemap'
 const VIEW_KEY = 'rs.stations-tracks-map.view'
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+// Stable defaults: a fresh Set or array per render would rebuild every pin on each click.
+const NO_KEYS: ReadonlySet<string> = new Set<string>()
+const NO_PLATFORMS: EditorPlatform[] = []
+const NO_MARKERS: LiveMarker[] = []
 
 function storedBasemap(): TracksBasemap {
   try {
@@ -134,7 +138,7 @@ interface StationsTracksMapProps {
 export default function StationsTracksMap({
   stations,
   publishedStations,
-  pendingNewStationKeys = new Set<string>(),
+  pendingNewStationKeys = NO_KEYS,
   networkView,
   selectedStationId,
   onStationSelect,
@@ -150,13 +154,13 @@ export default function StationsTracksMap({
   dataReady = true,
   children,
   editingStation = null,
-  platformPins = [],
+  platformPins = NO_PLATFORMS,
   onPlatformMove,
   platformFocus = null,
   stationPin = null,
   onStationMove,
   viewMode = 'stations',
-  liveMarkers = [],
+  liveMarkers = NO_MARKERS,
   selectedMarkerId = null,
   onMarkerSelect,
   onMarkerMove,

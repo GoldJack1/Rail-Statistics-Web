@@ -533,3 +533,12 @@
         min-height: calc(100dvh - 14rem);
     }
 }
+
+/* Side by side: the panel scrolls inside the row the map sets, so opening a
+   form in it does not resize the map under the cursor. */
+@media (min-width: 1024px) {
+    .stations-map-page.stations-page .stations-sidebar {
+        height: 0;
+        min-height: 100%;
+    }
+}

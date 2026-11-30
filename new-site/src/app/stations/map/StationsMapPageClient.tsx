@@ -36,7 +36,7 @@ import { useIsStationEditor } from '@/hooks/useIsStationEditor'
 import { useStationPlatformEditor, type PlatformEditorStation } from '@/hooks/useStationPlatformEditor'
 import StationPlatformEditorPanel from '@/components/maps/StationPlatformEditorPanel'
 import LiveMarkersPanel, { type AdminMapView } from '@/components/maps/LiveMarkersPanel'
-import { useLiveMarkers } from '@/hooks/useLiveMarkers'
+import { useLiveMarkers, type LiveMarkerKind } from '@/hooks/useLiveMarkers'
 import { useStationAdminSidebarSections } from '@/hooks/useStationAdminSidebarSections'
 import { useMapsTimelineSession } from '@/hooks/useMapsTimelineSession'
 import { useMapPageChromeScrollSnap } from '@/hooks/useMapPageChromeScrollSnap'
@@ -104,6 +104,16 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
   const [requestedAdminView, setAdminView] = useState<AdminMapView>('stations')
   const [addMarkerMode, setAddMarkerMode] = useState(false)
   const liveMarkers = useLiveMarkers()
+  const [markerKinds, setMarkerKinds] = useState<Record<LiveMarkerKind, boolean>>({ station: true, junction: true, signal: true, other: true })
+  const markerKindCounts = useMemo(() => {
+    const counts: Record<LiveMarkerKind, number> = { station: 0, junction: 0, signal: 0, other: 0 }
+    for (const marker of liveMarkers.markers) counts[marker.kind] += 1
+    return counts
+  }, [liveMarkers.markers])
+  const shownMarkers = useMemo(
+    () => liveMarkers.markers.filter((marker) => markerKinds[marker.kind] || marker.id === liveMarkers.selectedId),
+    [liveMarkers.markers, liveMarkers.selectedId, markerKinds],
+  )
   const { isEditor: isStationEditor } = useIsStationEditor()
   const canEditMarkers = isAdminMode && isStationEditor
   const adminView: AdminMapView = canEditMarkers ? requestedAdminView : 'stations'
@@ -563,7 +573,10 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                   loading={liveMarkers.loading}
                   saving={liveMarkers.saving}
                   message={liveMarkers.message}
-                  count={liveMarkers.markers.length}
+                  count={shownMarkers.length}
+                  kinds={markerKinds}
+                  kindCounts={markerKindCounts}
+                  onToggleKind={(kind) => setMarkerKinds((current) => ({ ...current, [kind]: !current[kind] }))}
                   addMode={addMarkerMode}
                   onAddModeChange={setAddMarkerMode}
                   selected={liveMarkers.selected}
@@ -664,7 +677,7 @@ const StationsMapPageClient: React.FC<StationsMapPageClientProps> = ({
                 dataReady={dataReady}
                 editingStation={adminView === 'stations' ? platformStation : null}
                 viewMode={adminView}
-                liveMarkers={liveMarkers.markers}
+                liveMarkers={shownMarkers}
                 selectedMarkerId={liveMarkers.selectedId}
                 onMarkerSelect={liveMarkers.setSelectedId}
                 onMarkerMove={(id, at) => liveMarkers.edit(id, at)}

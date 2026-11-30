@@ -1,5 +1,6 @@
 'use client'
 
+import { Check } from '@phosphor-icons/react'
 import { BUTWideButton } from '../buttons'
 import { TXTINPWideButton } from '../textInputs'
 import SidebarDropdownSection from '../misc/SidebarDropdownSection/SidebarDropdownSection'
@@ -13,6 +14,13 @@ const KINDS: Array<{ id: LiveMarkerKind; label: string }> = [
   { id: 'other', label: 'Other' },
 ]
 
+export const KIND_COLOURS: Record<LiveMarkerKind, string> = {
+  station: '#312783',
+  junction: '#f08c00',
+  signal: '#e03131',
+  other: '#868e96',
+}
+
 export type AdminMapView = 'stations' | 'markers'
 
 /** Admin: switch the map between stations and live data markers, and edit one marker. */
@@ -23,6 +31,9 @@ export default function LiveMarkersPanel({
   saving,
   message,
   count,
+  kinds,
+  kindCounts,
+  onToggleKind,
   addMode,
   onAddModeChange,
   selected,
@@ -37,6 +48,10 @@ export default function LiveMarkersPanel({
   saving: boolean
   message: string
   count: number
+  /** Which kinds show on the map. */
+  kinds: Record<LiveMarkerKind, boolean>
+  kindCounts: Record<LiveMarkerKind, number>
+  onToggleKind: (kind: LiveMarkerKind) => void
   addMode: boolean
   onAddModeChange: (on: boolean) => void
   selected: LiveMarker | null
@@ -61,6 +76,22 @@ export default function LiveMarkersPanel({
             <span className="station-platform-editor__hint">
               {loading ? 'Loading markers…' : `${count} markers in view. Imported points are overlaid, never overwritten, so the daily import keeps running as normal.`}
             </span>
+            <div className="stations-date-opened-checklist" role="group" aria-label="Marker types to show">
+              {KINDS.map((kind) => (
+                <label key={kind.id} className="stations-date-opened-checklist__item">
+                  <span className="stations-date-opened-checklist__control">
+                    <input type="checkbox" checked={kinds[kind.id]} onChange={() => onToggleKind(kind.id)} />
+                    <span className="stations-date-opened-checklist__box" aria-hidden>
+                      <Check className="stations-date-opened-checklist__check" size={12} weight="bold" />
+                    </span>
+                  </span>
+                  <span className="live-marker-kind">
+                    <span className="live-marker-kind__dot" style={{ backgroundColor: KIND_COLOURS[kind.id] }} aria-hidden />
+                    {kind.label}s ({kindCounts[kind.id]})
+                  </span>
+                </label>
+              ))}
+            </div>
             <BUTWideButton type="button" width="fill" pressed={addMode} onClick={() => onAddModeChange(!addMode)}>
               {addMode ? 'Click the map to place… (Esc)' : 'Add marker'}
             </BUTWideButton>
