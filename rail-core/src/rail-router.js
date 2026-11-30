@@ -786,7 +786,7 @@ export async function ownRailRoute(points, onLeg = routeLegOnGraph, options = {}
     const done = await drawLegs(list, onLeg, options);
     if (done.path) return done.path;
     if (done.stuckAt === null || done.stuckAt <= 0 || done.stuckAt >= list.length - 1) return null;
-    console.log(`own rail route: point ${done.stuckAt} leads nowhere, left out`);
+    console.log(`own rail route: point ${done.stuckAt} (${list[done.stuckAt].slice(0, 2).join(",")}) leads nowhere, left out`);
     list = list.filter((_, i) => i !== done.stuckAt);
   }
   return null;
@@ -823,7 +823,7 @@ async function drawLegs(points, onLeg, options) {
     }
     const why = leg ? `${Math.round(along)} m against ${Math.round(direct)} m direct` : "no leg";
     if (i < points.length - 1) {
-      console.log(`own rail route: point ${i} left out, ${why}`);
+      console.log(`own rail route: point ${i} (${points[i].slice(0, 2).join(",")}) left out, ${why}`);
       continue;
     }
     console.log(`own rail route: last leg ${i} missed, ${why}`);

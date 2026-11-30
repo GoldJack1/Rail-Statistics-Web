@@ -236,6 +236,21 @@ function chain(list) {
   return merged
 }
 
+// Passenger links that OpenStreetMap's own tags miss, kept by hand: the Dryclough chord at Halifax, the lines at Knottingley.
+const extraPath = 'public/data/gb-rail-extra-lines.json'
+if (fs.existsSync(extraPath)) {
+  const extra = JSON.parse(fs.readFileSync(extraPath, 'utf8'))
+  let added = 0
+  for (const line of extra.lines || []) {
+    if (!Array.isArray(line) || line.length < 2) continue
+    const coords = line.map((p) => [Math.round(p[0] * 1e6) / 1e6, Math.round(p[1] * 1e6) / 1e6])
+    ways.push(coords)
+    for (const key of new Set(coords.map(keyOf))) seen.set(key, (seen.get(key) || 0) + 1)
+    added++
+  }
+  console.log(`${added} hand-kept extra lines added`)
+}
+
 // A point on more than one way is where they meet.
 let shared = new Set()
 for (const [key, count] of seen) if (count > 1) shared.add(key)
