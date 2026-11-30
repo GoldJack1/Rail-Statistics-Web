@@ -119,7 +119,8 @@ function stopCollection(
         const at = overrides[String(stop.index)]
           ? overrides[String(stop.index)]
           : stop.kind === 'junction'
-          ? stop
+          ? // A junction with a line across its tracks is pinned where the route crosses it, so its dot sits on the route.
+            marks[String(stop.index)] ?? stop
           : onPlatform?.stand
             ? onPlatform.stand
             : (terminal && onPlatform?.bay)

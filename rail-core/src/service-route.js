@@ -29,7 +29,7 @@ const RAIL_ROUTE_URL = String(
       : "https://railstatistics.co.uk/api/rail-route"),
 );
 /** Bumps every cache when the rail line is laid differently. */
-export const RAIL_ROUTE_REV = "26";
+export const RAIL_ROUTE_REV = "27";
 const ROUTE_CACHE_MS = 30 * 60 * 1000;
 const ROUTE_CACHE_MAX = 400;
 const MAX_STOPS = 400;
@@ -800,8 +800,10 @@ export async function platformRailRoute(vias, route, draft = false, finish = nul
     vias.forEach((via, index) => {
       if (dropped.has(index)) return;
       const point = loosened.has(index) ? [via.loose.lat, via.loose.lng] : [via.lat, via.lng];
-      // A junction's gate rides along as a third item, for the rail router: see ownRailRoute.
+      // A third item rides along for the rail router, see ownRailRoute: a junction's gate, or a flag for a pin that is
+      // only a station's position with no platform known, which may use either track of a pair.
       if (via.gate) point.push({ gate: via.gate });
+      else if (loosened.has(index) || (via.lat === via.loose.lat && via.lng === via.loose.lng)) point.push({ flex: true });
       kept.push({ index, point });
     });
     return kept;
@@ -1063,6 +1065,13 @@ async function drawService(body, stops, options, cacheKey) {
   const stopMarks = railStopMarks(mapped, platformAt, roadsAt, offLine);
   const marks = {};
   for (const [id, at] of Object.entries(stopMarks)) marks[id] = [at.lat, at.lng];
+  const markers = markerPoints(mapped, platformAt, stopMarks, path, gatesForRoute().gates);
+  // A junction with a line across its tracks is pinned where the route crosses that line, so the map draws its dot on the route.
+  for (const stop of mapped) {
+    if (stop.kind !== "junction") continue;
+    const at = markers[String(stop.index)];
+    if (at && (at[0] !== stop.lat || at[1] !== stop.lng)) marks[String(stop.index)] = at;
+  }
   const tookMs = Date.now() - startedAt;
   if (!options.route && tookMs > 2000) {
     console.log(`service route ${draft ? "draft" : "full"} ${tookMs}ms (${stops.length} stops, platforms ${platformsMs}ms): ${calls.join(", ")}`);
@@ -1073,7 +1082,7 @@ async function drawService(body, stops, options, cacheKey) {
     booked,
     platforms: wire,
     marks,
-    markers: markerPoints(mapped, platformAt, stopMarks, path, gatesForRoute().gates),
+    markers,
     revision: RAIL_ROUTE_REV,
   };
   if (cacheKey && answer.path) {

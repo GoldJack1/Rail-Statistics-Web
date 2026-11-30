@@ -45,6 +45,11 @@ const GRID = 0.0004;
  * that sits exactly between two tracks may use either. A point never moves to the track beside it.
  */
 const ALTERNATIVE_M = 3;
+/**
+ * A pin that is only a station's position, with no platform known, may be on either track of a pair beside it. The
+ * track on the train's left is used, so a train does not come into a station on the wrong side.
+ */
+const FLEXIBLE_M = 8;
 /** For the first or last stop of a service, when its own track cannot be reached: the nearest track that can be. */
 const RELAXED_M = 15;
 const MAX_CHOICES = 6;
@@ -469,9 +474,9 @@ class Heap {
 /** The shortest way along the track between two points, as `[lat, lng]` points, or null. */
 export function routeOnNetwork(net, from, to, options = {}) {
   if (!net || net.edges === 0) return null;
-  const alternative = options.relaxed ? RELAXED_M : ALTERNATIVE_M;
-  const starts = snapPoint(net, from[0], from[1], alternative);
-  const ends = snapPoint(net, to[0], to[1], alternative);
+  const alternative = (flexible) => (options.relaxed ? RELAXED_M : flexible ? FLEXIBLE_M : ALTERNATIVE_M);
+  const starts = snapPoint(net, from[0], from[1], alternative(options.flexFrom === true));
+  const ends = snapPoint(net, to[0], to[1], alternative(options.flexTo === true));
   if (!starts.length || !ends.length) return null;
 
   // Where a route may leave a point to reach the end: node -> the directed edges that run on to an end point.
@@ -693,7 +698,12 @@ async function networkFor(tiplocs) {
  */
 export async function routeLegOnGraph(from, to, options = {}) {
   const net = await networkFor(options.tiplocs);
-  const route = { relaxed: options.relaxed === true, heading: options.heading ?? null };
+  const route = {
+    relaxed: options.relaxed === true,
+    heading: options.heading ?? null,
+    flexFrom: options.flexFrom === true,
+    flexTo: Boolean(to[2] && to[2].flex),
+  };
   const gate = to[2] && to[2].gate;
   if (!gate) {
     const path = routeOnNetwork(net, from, to, route);
@@ -705,7 +715,7 @@ export async function routeLegOnGraph(from, to, options = {}) {
     if (!first || first.length < 2) continue;
     let total = pathMetres(first);
     if (options.after) {
-      const onward = routeOnNetwork(net, first[first.length - 1], options.after, { relaxed: route.relaxed, heading: endHeading(first) });
+      const onward = routeOnNetwork(net, first[first.length - 1], options.after, { relaxed: route.relaxed, heading: endHeading(first), flexTo: Boolean(options.after[2] && options.after[2].flex) });
       if (!onward) continue;
       total += pathMetres(onward);
     }
@@ -760,7 +770,7 @@ export async function ownRailRoute(points, onLeg = routeLegOnGraph, options = {}
   for (let i = 1; i < points.length; i++) {
     const after = i + 1 < points.length ? points[i + 1] : null;
     const attempt = async (relaxed) => {
-      const leg = await onLeg(start, points[i], { ...options, relaxed, heading, after });
+      const leg = await onLeg(start, points[i], { ...options, relaxed, heading, after, flexFrom: legs.length === 0 && Boolean(points[0][2] && points[0][2].flex) });
       let along = 0;
       if (leg) for (let k = 1; k < leg.length; k++) along += between(leg[k - 1], leg[k]);
       const direct = between(start, points[i]);
