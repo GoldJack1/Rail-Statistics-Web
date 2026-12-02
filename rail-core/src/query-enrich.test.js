@@ -744,3 +744,32 @@ test("overlayTdOnCalls keeps TD seconds on the same minute", () => {
   assert.equal(out[1].atd, "13:13");
   db.close();
 });
+
+test("overlayTdOnCalls gives each visit of a reversing train its own report", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rail-core-"));
+  const db = openDayDb(dir, "2026-10-15");
+  const insert = (id, time, at) =>
+    db.exec(`
+      INSERT INTO td_events (event_id, headcode, area_id, berth, from_berth, msg_type, tiploc, stanox, json, received_at)
+      VALUES ('${id}', '1D23', 'LS', '${id}', '0000', 'CA', 'LEEDSWJ', '12345', '{"CA_MSG":{"time":"${time}","msg_type":"CA"}}', ${at})
+    `);
+  const calls = () => [
+    { tiploc: "WHRDJN", is_passing: 1, wtp: "18:47", atp: "19:07" },
+    { tiploc: "LEEDSWJ", is_passing: 1, wtp: "18:47:30", atp: null },
+    { tiploc: "LEEDS", is_passing: 0, wta: "18:58", ata: null },
+    { tiploc: "LEEDSWJ", is_passing: 1, wtp: "18:59:30", atp: null },
+  ];
+  // The first pass, 20 minutes late, is nearer the second visit's booked time but still belongs to the first.
+  insert("1", "190800", 1);
+  let out = overlayTdOnCalls(db, calls(), "1D23");
+  assert.equal(out[1].atp, "19:08");
+  assert.equal(out[3].atp, null);
+  // Once it comes back, the second report goes to the second visit and the first keeps its own.
+  insert("2", "191600", 2);
+  const later = calls();
+  later[2].ata = "19:15";
+  out = overlayTdOnCalls(db, later, "1D23");
+  assert.equal(out[1].atp, "19:08");
+  assert.equal(out[3].atp, "19:16");
+  db.close();
+});

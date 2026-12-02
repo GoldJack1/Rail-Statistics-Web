@@ -103,6 +103,54 @@ function nearestBookedVisitIndex(calls, tiploc, clock) {
   return best;
 }
 
+/** Minutes from `a` to `b` on the clock, taking the short way round. */
+function clockStep(a, b) {
+  let d = b - a;
+  if (d > 12 * 60) d -= 1440;
+  else if (d < -12 * 60) d += 1440;
+  return d;
+}
+
+/** Reports of one place less than this far apart are the same visit (several berths or an arrival and a departure). */
+const SAME_VISIT_MIN = 4;
+
+/** One clock per visit, from the reports of a place in the order they came: the last of each run close together. */
+function visitClocks(clocks) {
+  const out = [];
+  for (const clock of clocks) {
+    const minute = hmToMin(clock);
+    if (minute == null) continue;
+    const last = out[out.length - 1];
+    if (last && Math.abs(clockStep(last.minute, minute)) < SAME_VISIT_MIN) out[out.length - 1] = { clock, minute };
+    else out.push({ clock, minute });
+  }
+  return out;
+}
+
+/**
+ * Where a place the train calls at or passes twice puts a report: the first visit not yet reported whose
+ * neighbours' reported times fit it. A late train is nearer the second visit's booked time on its first pass, so
+ * the booked time cannot choose.
+ */
+function nextVisitIndex(rows, key, minute, taken) {
+  const visits = [];
+  rows.forEach((call, index) => {
+    if (String(call.tiploc || "").toUpperCase() === key) visits.push(index);
+  });
+  const reported = (call) => hmToMin(call.atd || call.ata || call.atp);
+  for (const index of visits) {
+    if (taken.has(index)) continue;
+    let before = null;
+    for (let i = index - 1; i >= 0 && before == null; i--) before = reported(rows[i]);
+    let after = null;
+    for (let i = index + 1; i < rows.length && after == null; i++) after = reported(rows[i]);
+    if (before != null && clockStep(before, minute) < 0) continue;
+    if (after != null && clockStep(minute, after) < 0) continue;
+    return index;
+  }
+  return -1;
+}
+
 function clockFromTrust(value) {
   const s = String(value || "").trim();
   const iso = /T(\d{2}):(\d{2}):(\d{2})/.exec(s);
@@ -125,10 +173,15 @@ function latestTdByTiploc(db, headcode) {
     return new Map();
   }
   const byTpl = new Map();
+  const history = new Map();
   for (const row of rows) {
     if (isSignallingBerth(row.berth)) continue;
-    byTpl.set(String(row.tiploc).toUpperCase(), row);
+    const key = String(row.tiploc).toUpperCase();
+    byTpl.set(key, row);
+    if (!history.has(key)) history.set(key, []);
+    history.get(key).push(row);
   }
+  byTpl.history = history;
   return byTpl;
 }
 
@@ -954,6 +1007,7 @@ function tiplocForStanox(catalog, stanox) {
 export function applyLiveToInferred(db, calls, trainId, catalog = null) {
   const rows = (calls || []).map((c) => ({ ...c }));
   const byTpl = new Map();
+  const everyEvent = new Map();
   if (db && trainId) {
     let events = [];
     try {
@@ -969,20 +1023,38 @@ export function applyLiveToInferred(db, calls, trainId, catalog = null) {
     }
     for (const ev of events) {
       const tpl = tiplocForStanox(catalog, ev.loc_stanox);
-      if (tpl) byTpl.set(tpl, ev);
+      if (!tpl) continue;
+      byTpl.set(tpl, ev);
+      if (!everyEvent.has(tpl)) everyEvent.set(tpl, []);
+      everyEvent.get(tpl).push(ev);
     }
   }
-  for (const [tiploc, ev] of byTpl) {
-    const index = nearestBookedVisitIndex(rows, tiploc, ev.actual);
-    if (index < 0 || !ev?.actual) continue;
+  const applyEvent = (index, ev) => {
+    if (index < 0 || !ev?.actual) return;
     const call = rows[index];
-    if (call.atp || call.atd || call.ata) continue;
+    if (call.atp || call.atd || call.ata) return;
     const kind = String(ev.event_type || "").toUpperCase();
     if (Number(call.is_passing) || kind === "PASS") {
       call.atp = ev.actual;
       call.live_kind = "actual";
       call.actual_source = "trust";
     }
+  };
+  for (const [tiploc, ev] of byTpl) {
+    const seen = everyEvent.get(tiploc) || [];
+    const visits = rows.filter((call) => String(call.tiploc || "").toUpperCase() === tiploc).length;
+    if (visits > 1 && seen.length) {
+      // A place visited twice, as when a train reverses: each report goes to its own visit, in order.
+      const taken = new Set();
+      for (const { clock } of visitClocks(seen.map((row) => row.actual))) {
+        const index = nextVisitIndex(rows, tiploc, hmToMin(clock), taken);
+        if (index < 0) continue;
+        taken.add(index);
+        applyEvent(index, seen.find((row) => row.actual === clock) || { actual: clock, event_type: "PASS" });
+      }
+      continue;
+    }
+    applyEvent(nearestBookedVisitIndex(rows, tiploc, ev.actual), ev);
   }
   const reported = rows
     .map((call, index) => ({ index, booked: callBookedMin(call), actual: callActualMin(call) }))
@@ -1180,6 +1252,7 @@ function tdByTiploc(db, headcode, catalog, calls) {
     if (hit && Date.now() - hit.at < TD_LOOKUP_MS) return hit.value;
   }
   const byTpl = latestTdByTiploc(db, headcode);
+  const earlier = byTpl.history;
   if (!catalog) return byTpl;
   const hints = new Set(
     (calls || []).map((c) => String(c.tiploc || "").toUpperCase()).filter(Boolean),
@@ -1204,6 +1277,7 @@ function tdByTiploc(db, headcode, catalog, calls) {
     const prev = out.get(item.tiploc);
     if (!prev || Number(item.row?.received_at || 0) >= Number(prev.received_at || 0)) out.set(item.tiploc, item.row);
   }
+  out.history = earlier;
   if (db && cacheKey) tdByTiplocCache.get(db).set(cacheKey, { at: Date.now(), value: out });
   return out;
 }
@@ -1475,7 +1549,30 @@ export function overlayTdOnCalls(db, calls, headcode, catalog = null) {
   const byTpl = tdByTiploc(db, headcode, catalog, calls);
   if (!byTpl.size) return calls || [];
   const rows = (calls || []).map((c) => ({ ...c }));
+  const place = (target, actual) => {
+    const minute = hmToMin(actual);
+    const call = rows[target];
+    const schedule = hmToMin(call.wtp || call.wtd || call.wta || call.std || call.sta);
+    if (schedule != null && minute != null && !actualBelongsToBooked(schedule, minute)) return;
+    if (call.ata || call.atd || call.atp) rows[target] = withTdSeconds(call, actual);
+    else if (Number(call.is_passing)) {
+      rows[target] = { ...call, atp: actual, live_kind: "actual", actual_source: call.actual_source || "td" };
+    }
+  };
   for (const [tiploc, ev] of byTpl) {
+    const visits = rows.filter((call) => String(call.tiploc || "").toUpperCase() === tiploc).length;
+    const seen = byTpl.history?.get(tiploc);
+    if (visits > 1 && seen?.length) {
+      // A place visited twice, as when a train reverses: each report goes to its own visit, in order.
+      const taken = new Set();
+      for (const { clock } of visitClocks(seen.map((row) => actualFromTdEvent(row)))) {
+        const target = nextVisitIndex(rows, tiploc, hmToMin(clock), taken);
+        if (target < 0) continue;
+        taken.add(target);
+        place(target, clock);
+      }
+      continue;
+    }
     const actual = actualFromTdEvent(ev);
     if (!actual) continue;
     const minute = hmToMin(actual);
@@ -1492,13 +1589,7 @@ export function overlayTdOnCalls(db, calls, headcode, catalog = null) {
       }
     });
     if (target < 0) continue;
-    const call = rows[target];
-    const schedule = hmToMin(call.wtp || call.wtd || call.wta || call.std || call.sta);
-    if (schedule != null && minute != null && !actualBelongsToBooked(schedule, minute)) continue;
-    if (call.ata || call.atd || call.atp) rows[target] = withTdSeconds(call, actual);
-    else if (Number(call.is_passing)) {
-      rows[target] = { ...call, atp: actual, live_kind: "actual", actual_source: call.actual_source || "td" };
-    }
+    place(target, actual);
   }
   return rows;
 }
