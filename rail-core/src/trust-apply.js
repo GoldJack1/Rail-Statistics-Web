@@ -56,6 +56,10 @@ const apart = (a, b) => {
  * the origin, a movement the planned time at its location. A message with no time is allowed, as it always was.
  */
 function eventFitsService(db, rid, body, tiploc) {
+  // TRUST train ids end in the day of the month the train was activated for: a cancel for yesterday's train is not
+  // today's service, whatever the clock time.
+  const trainDay = /\d{2}$/.exec(String(body.train_id || ""))?.[0];
+  if (trainDay && String(rid).slice(6, 8) !== trainDay) return false;
   const timesOf = (call) => [call?.std, call?.wtd, call?.sta, call?.wta, call?.wtp].map(clockMinutes).filter((m) => m !== null);
   let planned = null;
   let times = [];
