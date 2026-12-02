@@ -30,6 +30,46 @@ function corpusByStanox(dataDir, stanox) {
   }
 }
 
+const LONDON_CLOCK = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+/** The most a planned time in a TRUST message may differ from the service's own time, for it to be the same train. */
+const SAME_TRAIN_MINUTES = 25;
+
+function clockMinutes(text) {
+  const match = /^(\d{2}):(\d{2})/.exec(String(text || "").trim());
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+function epochMinutes(epochMs) {
+  const at = Number(epochMs);
+  if (!Number.isFinite(at) || at <= 0) return null;
+  return clockMinutes(LONDON_CLOCK.format(new Date(at)));
+}
+
+const apart = (a, b) => {
+  const d = Math.abs(a - b) % 1440;
+  return Math.min(d, 1440 - d);
+};
+
+/**
+ * Headcodes and train ids repeat through the day, so a message that names only a headcode and a place can belong to
+ * the 14:39 run or the 20:02 one. The planned time in the message decides: a cancel carries the planned departure from
+ * the origin, a movement the planned time at its location. A message with no time is allowed, as it always was.
+ */
+function eventFitsService(db, rid, body, tiploc) {
+  const timesOf = (call) => [call?.std, call?.wtd, call?.sta, call?.wta, call?.wtp].map(clockMinutes).filter((m) => m !== null);
+  let planned = null;
+  let times = [];
+  if (body.dep_timestamp) {
+    planned = epochMinutes(body.dep_timestamp);
+    times = timesOf(db.prepare(`SELECT std, wtd, sta, wta, wtp FROM calls WHERE rid = ? ORDER BY seq LIMIT 1`).get(rid));
+  } else if (body.planned_timestamp && tiploc) {
+    planned = epochMinutes(body.planned_timestamp);
+    times = timesOf(db.prepare(`SELECT std, wtd, sta, wta, wtp FROM calls WHERE rid = ? AND tiploc = ?`).get(rid, tiploc));
+  }
+  if (planned === null || !times.length) return true;
+  return times.some((minutes) => apart(minutes, planned) <= SAME_TRAIN_MINUTES);
+}
+
 function resolveRid(db, body, tiploc) {
   let rid = body.rid || null;
   const uid = body.uid || body.train_uid || null;
@@ -60,13 +100,13 @@ function resolveRid(db, body, tiploc) {
              WHERE c.tiploc = ? AND s.headcode = ? COLLATE NOCASE`,
           )
           .all(tiploc, headcode);
-    if (rows.length === 1) rid = rows[0].rid;
+    if (rows.length === 1 && eventFitsService(db, rows[0].rid, body, tiploc)) rid = rows[0].rid;
   }
   if (!rid && headcode && toc) {
     const rows = db
       .prepare(`SELECT rid FROM services WHERE headcode = ? COLLATE NOCASE AND toc = ? COLLATE NOCASE`)
       .all(headcode, toc);
-    if (rows.length === 1) rid = rows[0].rid;
+    if (rows.length === 1 && eventFitsService(db, rows[0].rid, body, tiploc)) rid = rows[0].rid;
   }
   return rid;
 }
@@ -402,6 +442,7 @@ export function healTrustCancellations(db, dataDir) {
     const prev = latest.get(event.train_id);
     if (!prev || Number(event.received_at) >= Number(prev.received_at)) latest.set(event.train_id, event);
   }
+  const supported = new Set();
   for (const event of latest.values()) {
     let message = null;
     try {
@@ -415,6 +456,7 @@ export function healTrustCancellations(db, dataDir) {
     const loc = corpusByStanox(dataDir, body.loc_stanox);
     const rid = resolveRid(db, { ...body, uid }, loc?.tiploc);
     if (!rid) continue;
+    if (event.event_type === "0002") supported.add(rid);
     if (event.event_type === "0005") {
       applyReinstate(db, rid);
       continue;
@@ -433,6 +475,14 @@ export function healTrustCancellations(db, dataDir) {
     if (String(svc.cancel_reason || "") === expected) continue;
     if (!enRoute && String(svc.cancel_reason || "").startsWith("TRUST:0002") && Number(svc.cancelled)) continue;
     applyCancel(db, rid, body, loc);
+  }
+  // A service TRUST has cancelled, that no cancel message now matches, was cancelled by a message for another train
+  // with the same headcode. It is brought back.
+  const cancelled = db
+    .prepare(`SELECT rid FROM services WHERE cancel_reason LIKE 'TRUST:0002%'`)
+    .all();
+  for (const row of cancelled) {
+    if (!supported.has(row.rid)) applyReinstate(db, row.rid);
   }
 }
 
