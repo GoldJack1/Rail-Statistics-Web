@@ -64,7 +64,7 @@ The service map line is drawn by `POST /api/service-route` (`src/service-route.j
 - Body: `{ toc, stops: [{ index, lat, lng, crs, tpl, calling, kind, cancelled, platform, path, line }], draft? }`. The stops are the timing points the client has placed on the map.
 - Answer: `path` (`[lat, lng]` pairs, or null), `booked` (platforms a rule changed), `platforms`, `marks` (the point each stop is routed through), `markers` (where each dot is drawn) and `complete`.
 - Every routing decision is made here: the platform rules, the left-hand road, which points the line passes and the correction of a point on the wrong track. `draft: true` answers with the first line, before that correction.
-- The track geometry between the points comes from `RAIL_ROUTE_URL`, the site's `/api/rail-route`. It defaults to the beta site on the dev server and the main site on the live one. Routes are kept for 30 minutes.
+- The track geometry between the points comes from RSRailRouter (`src/rs-rail-router`), built from OpenStreetMap rail. It needs the graph file: `npm run build-rs-rail-graph -- <great-britain.osm.pbf>`. Without it no line is drawn and the service is drawn another way. Answers are kept for 30 minutes.
 
 Manual tweaks live in `config/` and are read on each request, so editing them does not need a site deploy or a query restart:
 

@@ -9,29 +9,19 @@
  * turns out to be on the wrong track. A client only draws the answer, so a
  * routing fix does not need a site build or an app release.
  *
- * The track geometry between the chosen points comes from the rail-route
- * service (`RAIL_ROUTE_URL`).
+ * The track geometry between the chosen points comes from RSRailRouter
+ * (src/rs-rail-router), which is built from OpenStreetMap rail.
  */
 import { curveLine } from "./curve-line.js";
 import { platformCoordsFor } from "./quai-platforms.js";
 import { gateCrossing } from "./gate-crossing.js";
 import { gatesForRoute, viasForRoute } from "./marker-overrides.js";
 import { readPlatformRules } from "./platform-rules.js";
-import { ownRailRoute } from "./rail-router.js";
-import { trackOverridesStamp } from "./track-overrides.js";
+import { rsRailPath, rsRailRouterStamp } from "./rs-rail-router/path.js";
 
-const QUERY_READ_ONLY = /^(1|true|yes)$/i.test(String(process.env.QUERY_READ_ONLY || "").trim());
-const QUERY_ENV = String(process.env.QUERY_ENV || (QUERY_READ_ONLY ? "dev" : "live")).trim().toLowerCase();
-const RAIL_ROUTE_URL = String(
-  process.env.RAIL_ROUTE_URL
-    || (QUERY_ENV === "dev"
-      ? "https://beta.railstatistics.co.uk/api/rail-route"
-      : "https://railstatistics.co.uk/api/rail-route"),
-);
 /** Bumps every cache when the rail line is laid differently. */
-export const RAIL_ROUTE_REV = "27";
+export const RAIL_ROUTE_REV = "28";
 const ROUTE_CACHE_MS = 30 * 60 * 1000;
-const ROUTE_CACHE_MAX = 400;
 const MAX_STOPS = 400;
 /** A platform further than this from its station pin belongs to another station. */
 const PLATFORM_APPLY_M = 800;
@@ -588,87 +578,16 @@ export async function passesOnTheLine(vias, route) {
   return { vias: kept, offLine, base };
 }
 
-const routeCache = new Map();
-const routeInFlight = new Map();
-
-function routeKey(points) {
-  return `geom${RAIL_ROUTE_REV}|${points.map(([lat, lng]) => `${lat.toFixed(5)},${lng.toFixed(5)}`).join("|")}`;
-}
-
-async function fetchRailRoute(points, lay = true) {
-  const params = new URLSearchParams({
-    fromLat: String(points[0][0]),
-    fromLng: String(points[0][1]),
-    toLat: String(points[points.length - 1][0]),
-    toLng: String(points[points.length - 1][1]),
-    strict: "1",
-    rev: RAIL_ROUTE_REV,
-  });
-  // The site lays a line on the mapped rails only where it leaves a station.
-  if (!lay) params.set("lay", "0");
-  if (points.length > 2) params.set("via", points.slice(1, -1).map(([lat, lng]) => `${lat},${lng}`).join("|"));
-  const response = await fetch(`${RAIL_ROUTE_URL}?${params.toString()}`, {
-    headers: { Accept: "application/json", "User-Agent": "RailStatistics-rail-core/1.0 (+https://railstatistics.co.uk)" },
-    signal: AbortSignal.timeout(24_000),
-  });
-  if (!response.ok) return null;
-  const payload = await response.json();
-  if (!payload || payload.limited === true || payload.fallback === true) return null;
-  if (!Array.isArray(payload.coordinates) || payload.coordinates.length < 2) return null;
-  const path = [];
-  for (const pair of payload.coordinates) {
-    if (!Array.isArray(pair) || pair.length < 2) return null;
-    const lat = Number(pair[0]);
-    const lng = Number(pair[1]);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-    path.push([lat, lng]);
-  }
-  return path;
-}
-
 /**
- * One rail route through every point, on the left-hand line. A miss is null.
- * The site lays the line on the mapped rails where it leaves a station, which
- * is a public lookup that can take seconds. A draft skips it (`lay: false`), so
- * the first line is ready at once, and is kept apart from the laid one.
+ * One rail route through every point, along the track: see src/rs-rail-router. A miss is null, and the service is then
+ * drawn another way.
  */
-async function externalRailRoute(points, { lay = true } = {}) {
+export async function requestRailRoute(points) {
   if (points.length < 2) return null;
-  const key = routeKey(points) + (lay ? "" : "|plain");
-  const hit = routeCache.get(key);
-  if (hit && Date.now() - hit.at < ROUTE_CACHE_MS) return hit.path;
-  const running = routeInFlight.get(key);
-  if (running) return running;
-  const request = fetchRailRoute(points, lay)
-    .then((path) => {
-      if (path) {
-        routeCache.set(key, { at: Date.now(), path });
-        if (routeCache.size > ROUTE_CACHE_MAX) routeCache.delete(routeCache.keys().next().value);
-      }
-      return path;
-    })
-    .catch((error) => {
-      console.warn("service route rail", error instanceof Error ? error.message : error);
-      return null;
-    })
-    .finally(() => routeInFlight.delete(key));
-  routeInFlight.set(key, request);
-  return request;
-}
-
-/**
- * One rail route through every point, along our own rail: see rail-router.js. Only when that cannot
- * draw it is the public rail router asked, which knows nothing of our track. A miss is null.
- */
-export async function requestRailRoute(points, options = {}) {
-  if (points.length < 2) return null;
-  const own = await ownRailRoute(points, undefined, { tiplocs: options.tiplocs }).catch((error) => {
-    console.warn("own rail route", error instanceof Error ? error.message : error);
+  return rsRailPath(points).catch((error) => {
+    console.warn("rail route", error instanceof Error ? error.message : error);
     return null;
   });
-  if (own) return own;
-  console.log(`own rail route missed for ${points.length} points, the public router is used`);
-  return externalRailRoute(points, options);
 }
 
 function bearing(a, b) {
@@ -999,7 +918,7 @@ export async function serviceRoute(body, options = {}) {
   if (!stops) return null;
   if (options.route || options.platforms || options.rules) return drawService(body, stops, options, null);
   // The same service is opened by many people and reopened often. Its answer is kept.
-  const keyFor = (draft) => JSON.stringify([RAIL_ROUTE_REV, draft, String(body?.toc || ""), stops, gatesForRoute().revision, trackOverridesStamp()]);
+  const keyFor = (draft) => JSON.stringify([RAIL_ROUTE_REV, draft, String(body?.toc || ""), stops, gatesForRoute().revision, rsRailRouterStamp()]);
   const cacheKey = keyFor(body?.draft === true);
   const hit = answers.get(cacheKey);
   if (hit && Date.now() - hit.at < ROUTE_CACHE_MS) return hit.answer;
@@ -1033,9 +952,7 @@ async function drawService(body, stops, options, cacheKey) {
   const lookup = options.platforms ?? platformCoordsFor;
   const startedAt = Date.now();
   const calls = [];
-  // Hand-edited track marked for certain junctions is only used by services that call at them.
-  const tiplocs = new Set(stops.map((stop) => String(stop.tpl || "").toUpperCase()).filter(Boolean));
-  const rawRoute = options.route ?? ((points) => requestRailRoute(points, { lay: false, tiplocs }));
+  const rawRoute = options.route ?? ((points) => requestRailRoute(points));
   // Each route request is timed, so a slow service shows where its time went.
   const route = async (points) => {
     const at = Date.now();
@@ -1059,7 +976,7 @@ async function drawService(body, stops, options, cacheKey) {
   const vias = withJunctionVias(passed.vias, mapped, viasForRoute(), gatesForRoute().gates);
   // A draft is whichever line is ready first. The line without the guessed
   // passes has just been fetched, so it is not asked for twice.
-  const finish = draft || options.route ? null : (points) => requestRailRoute(points, { lay: true, tiplocs });
+  const finish = draft || options.route ? null : (points) => requestRailRoute(points);
   const drawn = draft && base ? { path: base, complete: false } : await platformRailRoute(vias, route, draft, finish);
   const path = drawn.path && drawn.path.length >= 2 ? filletRailRoute(drawn.path) : null;
   const stopMarks = railStopMarks(mapped, platformAt, roadsAt, offLine);

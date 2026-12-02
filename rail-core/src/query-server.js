@@ -22,7 +22,6 @@ import { ensureDayImported, ridNeedsHsp, ridsNeedHsp, startBoardHspFill } from "
 import { consistDocument, consistFromOrigin, endOfDayMilesForUnit, lookupConsist, normalizePtacVehicles, unitIdsFromConsistRow } from "./ptac-apply.js";
 import { importedRailLines } from "./rail-lines.js";
 import { journeyRouteReady, journeyRouteRevision, routePassengerJourney } from "./journey-route.js";
-import { warmRailRouter } from "./rail-router.js";
 import { rsRailRoute, rsRailRouterStatus } from "./rs-rail-router/rs-rail-route.js";
 import { isJunctionName, JUNCTION_NAME_SQL } from "./junction-names.js";
 import { listTracks, networkJson, saveTracks, trackOverridesStamp } from "./track-overrides.js";
@@ -1513,7 +1512,6 @@ const server = createServer(async (req, res) => {
         json(res, 400, { error: saved.error }, { "cache-control": "no-store" });
         return;
       }
-      void warmRailRouter();
       json(res, 200, saved, { "cache-control": "no-store" });
       return;
     }
