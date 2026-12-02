@@ -2,6 +2,7 @@
  * Live CIS boards — same contract as the old daemon's
  * `buildDeparturesAndArrivalsForTiplocs` in live mode (no history overlay, no dated ctx).
  */
+import { delayReasonObject } from "./reason-codes.js";
 import { platformText } from "./db.js";
 import { tocDisplayName } from "./toc-names.js";
 import { tidyStationName } from "./tiploc-names.js";
@@ -516,7 +517,7 @@ export function buildStationBoard({
       isPassenger,
       cancelled: Boolean(cancelInfo),
       cancellation: cancelInfo,
-      delayReason: r.delay_reason ? { source: "ts", reason: r.delay_reason } : null,
+      delayReason: delayReasonObject(r.delay_reason),
       trainLength: r.length_cars ?? consistVehicles ?? null,
       timingLoad: r.timing_load || null,
       powerType: r.power_type || null,

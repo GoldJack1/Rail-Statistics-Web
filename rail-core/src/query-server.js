@@ -20,6 +20,7 @@ import { computeServiceLocation, locationIsFresh } from "./location.js";
 import { osgbToWgs84 } from "./osgb.js";
 import { ensureDayImported, ridNeedsHsp, ridsNeedHsp, startBoardHspFill } from "./ensure-history-day.js";
 import { consistDocument, consistFromOrigin, endOfDayMilesForUnit, lookupConsist, normalizePtacVehicles, unitIdsFromConsistRow } from "./ptac-apply.js";
+import { delayReasonObject } from "./reason-codes.js";
 import { importedRailLines } from "./rail-lines.js";
 import { journeyRouteReady, journeyRouteRevision, routePassengerJourney } from "./journey-route.js";
 import { rsRailRoute, rsRailRouterStatus } from "./rs-rail-router/rs-rail-route.js";
@@ -1210,7 +1211,7 @@ async function computeServiceDetail(ymd, rid, atRaw, hop = 0) {
     cancelled: cancelFields.cancelled,
     cancellation: cancelFields.cancellation,
     partiallyCancelled: cancelFields.partiallyCancelled,
-    delayReason: svc.delay_reason || null,
+    delayReason: delayReasonObject(svc.delay_reason),
     reverseFormation: false,
     formation: storedFormation(svc.formation),
     consist,

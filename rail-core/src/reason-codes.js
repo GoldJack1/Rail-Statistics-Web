@@ -10,6 +10,7 @@
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import delayCodes from "./delay-attribution-codes.json" with { type: "json" };
 
 let loaded = { path: "", stamp: -1, body: null };
 
@@ -38,4 +39,28 @@ export function reasonText(kind, code) {
 export function reasonCodesSource() {
   const parsed = body();
   return parsed ? { timetableId: parsed.timetableId, version: parsed.version, fetchedAt: parsed.fetchedAt } : null;
+}
+
+/**
+ * Network Rail's two-letter delay attribution code, which TRUST gives a cancellation, as passenger wording:
+ * `trustReasonText("JK")` is "Flooding not due to exceptional weather". Null for a code not in the list.
+ */
+export function trustReasonText(code) {
+  return delayCodes.codes[String(code ?? "").trim().toUpperCase()]?.short ?? null;
+}
+
+/**
+ * A stored delay reason as `{ source, reason, code? }`, or null. What is stored is a Darwin late-running code such as
+ * "507", a Network Rail code such as "TG", or already words. A code with no wording keeps the code, and the reason
+ * says so instead of showing a bare number.
+ */
+export function delayReasonObject(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+  if (/^\d{1,4}$/.test(text)) return { source: "darwin", reason: reasonText("late", text) ?? "Reason not known", code: text };
+  if (/^[A-Za-z0-9]{2}$/.test(text)) {
+    const words = trustReasonText(text);
+    if (words) return { source: "ts", reason: words, code: text.toUpperCase() };
+  }
+  return { source: "ts", reason: text };
 }

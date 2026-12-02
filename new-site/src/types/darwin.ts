@@ -11,7 +11,8 @@ export type DarwinReasonSource =
   | 'ts'
   | 'ts-loc'
   | 'ts-loc-can'
-  | 'deactivated';
+  | 'deactivated'
+  | 'darwin';
 
 export interface DarwinReason {
   /** Numeric reason code from the reference XML, when known. */

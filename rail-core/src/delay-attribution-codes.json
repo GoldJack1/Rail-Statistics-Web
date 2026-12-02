@@ -1,0 +1,1374 @@
+{
+ "source": "https://railwaycodes.org.uk/operators/delay.shtm",
+ "builtAt": "2026-12-02",
+ "codes": {
+  "AA": {
+   "short": "Waiting acceptance into off Network Rail network terminal or yard",
+   "description": "Waiting acceptance into off Network Rail network terminal or yard",
+   "abbreviation": "ACCEPTANCE"
+  },
+  "AC": {
+   "short": "Waiting train preparation or completion of TOPS list/RT3973",
+   "description": "Waiting train preparation or completion of TOPS list/RT3973",
+   "abbreviation": "TRAIN PREP"
+  },
+  "AD": {
+   "short": "Off Network Rail network terminal or yard staff shortage including reactionary congestion caused by the shortage",
+   "description": "Off Network Rail network terminal or yard staff shortage including reactionary congestion caused by the shortage",
+   "abbreviation": "WTG STAFF"
+  },
+  "AE": {
+   "short": "Congestion in off Network Rail network terminal or yard",
+   "description": "Congestion in off Network Rail network terminal or yard",
+   "abbreviation": "CONGESTION"
+  },
+  "AG": {
+   "short": "Wagon load incident including adjusting loads or open door",
+   "description": "Wagon load incident including adjusting loads or open door",
+   "abbreviation": "LOAD INCDT"
+  },
+  "AH": {
+   "short": "Customer or off Network Rail network yard equipment breakdown/reduced capacity",
+   "description": "Customer or off Network Rail network yard equipment breakdown/reduced capacity",
+   "abbreviation": "YARD EQUIP"
+  },
+  "AJ": {
+   "short": "Waiting Customer's traffic including release information and documentation",
+   "description": "Waiting Customer's traffic including release information and documentation",
+   "abbreviation": "TRAF DOC"
+  },
+  "AK": {
+   "short": "Safety incidents and mishaps affecting off Network Rail network freight yard or terminal",
+   "description": "Safety incidents and mishaps (e.g. derailments, fire or chemical spill) affecting off Network Rail network freight yard or terminal (including private sidings and stations where it affects FOC services)",
+   "abbreviation": "YARDSAFETY"
+  },
+  "AX": {
+   "short": "Failure of off network infrastructure",
+   "description": "Failure of off network infrastructure (FOC or private)",
+   "abbreviation": "OFFNET INF"
+  },
+  "AZ": {
+   "short": "Other Freight Operating Company cause, to be specified, in off Network Rail network terminals or yards",
+   "description": "Other Freight Operating Company cause, to be specified (including congestion), in off Network Rail network terminals or yards",
+   "abbreviation": "YARD OTHER"
+  },
+  "DA": {
+   "short": "Non technical fleet holding code",
+   "description": "Non technical fleet holding code",
+   "abbreviation": "HOLD NT FL"
+  },
+  "DB": {
+   "short": "Train operations holding code",
+   "description": "Train operations holding code",
+   "abbreviation": "HOLD T-OPS"
+  },
+  "DC": {
+   "short": "Train crew causes holding code",
+   "description": "Train crew causes holding code",
+   "abbreviation": "HOLD T-CRW"
+  },
+  "DD": {
+   "short": "Technical fleet holding code",
+   "description": "Technical fleet holding code",
+   "abbreviation": "HOLD T FL"
+  },
+  "DE": {
+   "short": "Station causes holding code",
+   "description": "Station causes holding code",
+   "abbreviation": "HOLD STN"
+  },
+  "DF": {
+   "short": "External causes holding code",
+   "description": "External causes holding code",
+   "abbreviation": "HOLD EXT"
+  },
+  "DG": {
+   "short": "Freight terminal and/or yard holding code",
+   "description": "Freight terminal and/or yard holding code",
+   "abbreviation": "HOLD yard"
+  },
+  "DH": {
+   "short": "Adhesion and/or autumn holding code",
+   "description": "Adhesion and/or autumn holding code",
+   "abbreviation": "HOLD AUTM"
+  },
+  "FA": {
+   "short": "Dangerous goods incident",
+   "description": "Dangerous goods incident",
+   "abbreviation": "DANG GOODS"
+  },
+  "FC": {
+   "short": "Freight train driver error, SPAD, wrong routing or missed AWS/DSD",
+   "description": "Freight train driver error, SPAD, wrong routing or missed AWS/DSD",
+   "abbreviation": "DVR ERROR"
+  },
+  "FE": {
+   "short": "Train crew not available including after rest",
+   "description": "Train crew not available including after rest",
+   "abbreviation": "NO T-CREW"
+  },
+  "FF": {
+   "short": "FOC diagramming or rostering issue",
+   "description": "FOC diagramming or rostering issue",
+   "abbreviation": "FOC DIAG"
+  },
+  "FH": {
+   "short": "FOC planning issue",
+   "description": "FOC planning issue (not diagramming or rostering)",
+   "abbreviation": "FOC PLAN"
+  },
+  "FI": {
+   "short": "Delay due to incorrect ETCS system or equipment operation by driver",
+   "description": "Delay due to incorrect ETCS system or equipment operation by driver",
+   "abbreviation": "ETCS DVR"
+  },
+  "FJ": {
+   "short": "FOC control decision or directive including diversion requests and errors",
+   "description": "FOC control decision or directive including diversion requests and errors",
+   "abbreviation": "FOC CONTRL"
+  },
+  "FK": {
+   "short": "Train diverted or re-routed at FOC request",
+   "description": "Train diverted or re-routed at FOC request",
+   "abbreviation": "DIVERT REQ"
+  },
+  "FL": {
+   "short": "Train cancelled at FOC request or planned not to run",
+   "description": "Train cancelled at FOC request or planned not to run",
+   "abbreviation": "CANCEL REQ"
+  },
+  "FM": {
+   "short": "Tail lamp or head lamp out or incorrectly shown",
+   "description": "Tail lamp or head lamp out or incorrectly shown",
+   "abbreviation": "LAMP ISSUE"
+  },
+  "FO": {
+   "short": "Time lost en-route believed to be operator cause and information required from operator",
+   "description": "Time lost en-route believed to be operator cause and information required from operator (operations responsibility)",
+   "abbreviation": "LIR UNEX"
+  },
+  "FS": {
+   "short": "Delay due to ETCS/ERTMS on-board overriding driver command",
+   "description": "Delay due to ETCS/ERTMS on-board overriding driver command",
+   "abbreviation": "ETCS O-RDE"
+  },
+  "FW": {
+   "short": "Late start or yard overtime not explained by train operator",
+   "description": "Late start or yard overtime not explained by train operator",
+   "abbreviation": "LATE START"
+  },
+  "FX": {
+   "short": "Freight train running at lower class or speed than planned classification or overweight",
+   "description": "Freight train running at lower class or speed than planned classification or overweight",
+   "abbreviation": "TRAIN SPEC"
+  },
+  "FZ": {
+   "short": "Other FOC causes including cause to be specified, including mishaps",
+   "description": "Other FOC causes including cause to be specified, including mishaps",
+   "abbreviation": "FOC OTHER"
+  },
+  "IA": {
+   "short": "Signal failure",
+   "description": "Signal failure (including no fault found)",
+   "abbreviation": "SIGNAL FLR"
+  },
+  "IB": {
+   "short": "Points failure",
+   "description": "Points failure (including no fault found)",
+   "abbreviation": "POINTS FLR"
+  },
+  "IC": {
+   "short": "Track circuit failure",
+   "description": "Track circuit failure (including no fault found)",
+   "abbreviation": "TC FAILURE"
+  },
+  "ID": {
+   "short": "Level crossing faults and failure including barrow/foot crossings and crossing treadles",
+   "description": "Level crossing faults and failure including barrow/foot crossings and crossing treadles",
+   "abbreviation": "LEVEL XING"
+  },
+  "IE": {
+   "short": "Signalling functional power supply failure",
+   "description": "Signalling functional power supply failure",
+   "abbreviation": "SIG FUNC PWR"
+  },
+  "IF": {
+   "short": "Train describer/panel/ARS/SSI/TDM/remote control failure",
+   "description": "Train describer/panel/ARS/SSI/TDM/remote control failure",
+   "abbreviation": "PANEL FLR"
+  },
+  "IG": {
+   "short": "Block failure",
+   "description": "Block failure",
+   "abbreviation": "BLOCK FLR"
+  },
+  "IH": {
+   "short": "Power supply and distribution system failure",
+   "description": "Power supply and distribution system failure",
+   "abbreviation": "PWR SUP DIS"
+  },
+  "II": {
+   "short": "Signalling lineside cable fault",
+   "description": "Signalling lineside cable fault",
+   "abbreviation": "SIG CABLE"
+  },
+  "IJ": {
+   "short": "AWS/ATP/TPWS/Train Stop",
+   "description": "AWS/ATP/TPWS/Train Stop (lineside/on-track equipment failure)",
+   "abbreviation": "AWS/ATP"
+  },
+  "IK": {
+   "short": "Telecom equipment failure",
+   "description": "Telecom equipment failure (including no fault found)",
+   "abbreviation": "TELECOMS"
+  },
+  "IL": {
+   "short": "Token equipment failure",
+   "description": "Token equipment failure (including no fault found)",
+   "abbreviation": "TOKEN FLR"
+  },
+  "IM": {
+   "short": "Infrastructure balise failure",
+   "description": "Infrastructure balise failure (TASS/ETCS/ERTMS)",
+   "abbreviation": "BALISE FLR"
+  },
+  "IN": {
+   "short": "HABD/Panchex/WILD/Wheelchex fault, failure or mis-detection",
+   "description": "HABD/Panchex/WILD/Wheelchex fault, failure or mis-detection",
+   "abbreviation": "HABD FAULT"
+  },
+  "IP": {
+   "short": "Points failure caused by snow or frost where heaters are fitted but found to be not turned on, not operative or defective",
+   "description": "Points failure caused by snow or frost where heaters are fitted but found to be not turned on, not operative or defective",
+   "abbreviation": "POINT HEAT"
+  },
+  "IQ": {
+   "short": "Trackside sign blown down, fallen over, missing, defective, mis-placed",
+   "description": "Trackside sign blown down, fallen over, missing, defective, mis-placed",
+   "abbreviation": "TRACK SIGN"
+  },
+  "IR": {
+   "short": "Broken/cracked/twisted/buckled/flawed rail",
+   "description": "Broken/cracked/twisted/buckled/flawed rail",
+   "abbreviation": "RAIL FLAW"
+  },
+  "IS": {
+   "short": "Track defects inc. fish plates, wet beds etc.",
+   "description": "Track defects (other than rail defects) inc. fish plates, wet beds etc.",
+   "abbreviation": "TRACK FLT"
+  },
+  "IT": {
+   "short": "Rough ride or bumps reported - cause not known or no fault found",
+   "description": "Rough ride or bumps reported - cause not known or no fault found",
+   "abbreviation": "TRACK NFF"
+  },
+  "IV": {
+   "short": "Cutting or embankment earth slip, rock fall, soil moisture deficit and/or subsidence including associated ESRs and TSRs",
+   "description": "Cutting or embankment earth slip, rock fall, soil moisture deficit (SMD) and/or subsidence (not the result of severe weather on the day of failure) including associated ESRs and TSRs",
+   "abbreviation": "EARTHSLIP"
+  },
+  "IW": {
+   "short": "Non severe weather - snow/ice/frost affecting infrastructure equipment excluding points",
+   "description": "Non severe weather - snow/ice/frost affecting infrastructure equipment excluding points",
+   "abbreviation": "INF WEATHR"
+  },
+  "I0": {
+   "short": "Telecom equipment legacy radio failure",
+   "description": "Telecom equipment legacy radio failure (RETB)",
+   "abbreviation": "RETB FLR"
+  },
+  "I1": {
+   "short": "Overhead line/3rd rail defect",
+   "description": "Overhead line/3rd rail defect",
+   "abbreviation": "OHL/3 RAIL"
+  },
+  "I2": {
+   "short": "AC/DC trip",
+   "description": "AC/DC trip (including no fault or cause found)",
+   "abbreviation": "AC/DC TRIP"
+  },
+  "I4": {
+   "short": "OHLE/third rail power supply failure or reduction",
+   "description": "OHLE/third rail power supply failure or reduction",
+   "abbreviation": "SUPPLY FLR"
+  },
+  "I5": {
+   "short": "Possession over-run from planned work",
+   "description": "Possession over-run from planned work",
+   "abbreviation": "OVERRUN"
+  },
+  "I6": {
+   "short": "Delays as a result of line blocks/track patrols",
+   "description": "Delays as a result of line blocks/track patrols (including late handback)",
+   "abbreviation": "LINE BLOCK"
+  },
+  "I7": {
+   "short": "Engineer's train late into, from or failed in possession Access of engineer's trains into/egress out of possessions",
+   "description": "Engineer's train late into, from or failed in possession Access of engineer's trains into/egress out of possessions",
+   "abbreviation": "ENGNRS TRN"
+  },
+  "I8": {
+   "short": "Trains striking animals, or animal incursion resulting in cautioning of trains or directly affecting infrastructure assets",
+   "description": "Trains striking animals, or animal incursion resulting in cautioning of trains or directly affecting infrastructure assets",
+   "abbreviation": "ANIMAL"
+  },
+  "I9": {
+   "short": "Fires starting on Network Rail Infrastructure",
+   "description": "Fires starting on Network Rail Infrastructure",
+   "abbreviation": "INFRA FIRE"
+  },
+  "JA": {
+   "short": "TSR speed restrictions for track work outside of the Timetable Planning Rules",
+   "description": "TSR speed restrictions for track work outside of the Timetable Planning Rules",
+   "abbreviation": "TSRNOT EAS"
+  },
+  "JB": {
+   "short": "Reactionary Delay to ‘P’ coded TSR",
+   "description": "Reactionary Delay to ‘P’ coded TSR",
+   "abbreviation": "TSR REACTN"
+  },
+  "JD": {
+   "short": "Structures - Bridges/tunnels/buildings/retaining walls/sea defences",
+   "description": "Structures - Bridges/tunnels/buildings/retaining walls/sea defences (not bridge strikes)",
+   "abbreviation": "STRUCTURES"
+  },
+  "JF": {
+   "short": "Off track asset defects or issues on the Network Rail network including fencing, gates, walkways, lighting",
+   "description": "Off track asset defects or issues on the Network Rail network including fencing, gates, walkways, lighting (not due to vandalism or weather or where the asset is part of the station infrastructure)",
+   "abbreviation": "OFFTRK ASS"
+  },
+  "JG": {
+   "short": "TSR/ESR due to works not completed or cancelled possession",
+   "description": "TSR/ESR due to works not completed or cancelled possession (where restriction did not exist prior to possession)",
+   "abbreviation": "ESR/TSR",
+   "removed": "2020"
+  },
+  "JH": {
+   "short": "Critical rail temperature speeds",
+   "description": "Critical rail temperature speeds, (other than buckled rails)",
+   "abbreviation": "HEAT SPEED"
+  },
+  "JK": {
+   "short": "Flooding not due to exceptional weather",
+   "description": "Flooding not due to exceptional weather",
+   "abbreviation": "FLOODING"
+  },
+  "JL": {
+   "short": "Safety related incident caused by maintenance or infrastructure staff oversight or error",
+   "description": "Safety related incident caused by maintenance or infrastructure staff oversight or error (not operations staff)",
+   "abbreviation": "SAFETY INF"
+  },
+  "JP": {
+   "short": "Failure to maintain vegetation within network boundaries in accordance with prevailing Network Rail standards, including where signals are obscured and a train strikes branches",
+   "description": "Failure to maintain vegetation within network boundaries in accordance with prevailing Network Rail standards, including where signals are obscured and a train strikes branches",
+   "abbreviation": "VEGETATION"
+  },
+  "JR": {
+   "short": "Delay due to RBC issues affecting ETCS/ATO/CBTC operation",
+   "description": "Delay due to RBC issues affecting ETCS/ATO/CBTC operation (not balise related)",
+   "abbreviation": "RBC"
+  },
+  "JS": {
+   "short": "Condition of Track TSR outside the Timetable Planning Rules",
+   "description": "Condition of Track TSR outside the Timetable Planning Rules",
+   "abbreviation": "TRACK COND"
+  },
+  "JT": {
+   "short": "Points failure caused by snow or frost where heaters are not fitted",
+   "description": "Points failure caused by snow or frost where heaters are not fitted",
+   "abbreviation": "NO PNT HTR"
+  },
+  "JX": {
+   "short": "Miscellaneous items on the track",
+   "description": "Miscellaneous items on the track",
+   "abbreviation": "MISC OBJCT"
+  },
+  "J0": {
+   "short": "Telecom equipment radio failure",
+   "description": "Telecom equipment radio failure (GSM-R)",
+   "abbreviation": "GSM-R FLR"
+  },
+  "J2": {
+   "short": "Network Rail train dispatch equipment failure",
+   "description": "Network Rail train dispatch equipment failure (including no fault found but excluding telecoms equipment)",
+   "abbreviation": "TRTS FLR"
+  },
+  "J3": {
+   "short": "Axle counter failure",
+   "description": "Axle counter failure",
+   "abbreviation": "AXLE C FLR"
+  },
+  "J4": {
+   "short": "Infrastructure safety issue reported by member of the public - no fault found",
+   "description": "Infrastructure safety issue reported by member of the public - no fault found",
+   "abbreviation": "MOP NFF"
+  },
+  "J5": {
+   "short": "Infrastructure asset fault reported but proven to be mistaken",
+   "description": "Infrastructure asset fault reported but proven to be mistaken",
+   "abbreviation": "MIS REPORT"
+  },
+  "J6": {
+   "short": "Lightning strike on protected and unprotected assets",
+   "description": "Lightning strike on protected and unprotected assets",
+   "abbreviation": "LIGHTNING"
+  },
+  "J7": {
+   "short": "ETCS/ERTMS/CBTC equipment failure",
+   "description": "ETCS/ERTMS/CBTC equipment failure (excluding communications link and balises)",
+   "abbreviation": "ETCS/CBTC"
+  },
+  "J8": {
+   "short": "Damage to infrastructure caused by on-track machine whilst operating in a possession",
+   "description": "Damage to infrastructure caused by on-track machine whilst operating in a possession",
+   "abbreviation": "OTM DAMAGE"
+  },
+  "J9": {
+   "short": "Preventative Maintenance to the infrastructure in response to a remote condition monitoring alert",
+   "description": "Preventative Maintenance to the infrastructure in response to a remote condition monitoring alert",
+   "abbreviation": "RCM ALERT"
+  },
+  "MB": {
+   "short": "Electric loco failure, defect, attention",
+   "description": "Electric loco failure, defect, attention",
+   "abbreviation": "ELEC LOCO"
+  },
+  "MC": {
+   "short": "Diesel loco failure, defect, attention",
+   "description": "Diesel loco failure, defect, attention",
+   "abbreviation": "DIESL LOCO"
+  },
+  "MD": {
+   "short": "Other technical failures below the solebar",
+   "description": "Other technical failures below the solebar",
+   "abbreviation": "BELOW SBAR"
+  },
+  "ME": {
+   "short": "Steam locomotive failure/defect/attention",
+   "description": "Steam locomotive failure/defect/attention",
+   "abbreviation": "STEAM LOCO"
+  },
+  "MF": {
+   "short": "Off depot non-technical fleet delay",
+   "description": "Off depot non-technical fleet delay",
+   "abbreviation": "NON TECH"
+  },
+  "MG": {
+   "short": "Technical failure off depot",
+   "description": "Technical failure off depot",
+   "abbreviation": "OFF DEPOT"
+  },
+  "ML": {
+   "short": "Wagons, coaches and parcel vehicle faults",
+   "description": "Wagons, coaches and parcel vehicle faults",
+   "abbreviation": "WAGN/COACH"
+  },
+  "MN": {
+   "short": "Brake and brake systems faults",
+   "description": "Brake and brake systems faults; including wheel flats where no other cause had been identified",
+   "abbreviation": "BRAKE/WHLS"
+  },
+  "MP": {
+   "short": "Rail/wheel interface, adhesion problems",
+   "description": "Rail/wheel interface, adhesion problems (including ice on the running rail)",
+   "abbreviation": "ADHESION"
+  },
+  "MQ": {
+   "short": "Confirmed shoe beam or associated system faults including train borne power switch over systems",
+   "description": "Confirmed shoe beam or associated system faults including train borne power switch over systems (DC)",
+   "abbreviation": "SHOE/DC"
+  },
+  "MR": {
+   "short": "Sanders and scrubber faults",
+   "description": "Sanders and scrubber faults",
+   "abbreviation": "SANDER"
+  },
+  "MS": {
+   "short": "Planned underpowered or shortformed service and/or vehicle, including exam set swaps",
+   "description": "Planned underpowered or shortformed service and/or vehicle, including exam set swaps",
+   "abbreviation": "ALOC STOCK"
+  },
+  "MT": {
+   "short": "Confirmed train borne safety system faults",
+   "description": "Confirmed train borne safety system faults (not cab based)",
+   "abbreviation": "SYST FAULT"
+  },
+  "MU": {
+   "short": "Depot operating issues",
+   "description": "Depot operating issues",
+   "abbreviation": "DEPOT OPS"
+  },
+  "MV": {
+   "short": "Engineer’s on-track equipment failure outside possession",
+   "description": "Engineer’s on-track equipment failure outside possession",
+   "abbreviation": "ON-TRACK"
+  },
+  "MW": {
+   "short": "Weather - effect on T&RS equipment",
+   "description": "Weather - effect on T&RS equipment",
+   "abbreviation": "WEATHR FLT"
+  },
+  "MY": {
+   "short": "Coupler, coupler system and jumper cable faults",
+   "description": "Coupler, coupler system and jumper cable faults",
+   "abbreviation": "COUPLER"
+  },
+  "MZ": {
+   "short": "Delays as a result of reported train related safety of the line incident",
+   "description": "Delays as a result of reported train related safety of the line incident",
+   "abbreviation": "SOTL NFF"
+  },
+  "M1": {
+   "short": "Confirmed pantograph ADD, associated system faults, positive Panchex activations and train borne power switch over systems",
+   "description": "Confirmed pantograph ADD, associated system faults, positive Panchex activations and train borne power switch over systems (AC)",
+   "abbreviation": "PANTO/AC"
+  },
+  "M2": {
+   "short": "Delay due to ATO/ETCS equipment",
+   "description": "Delay due to ATO/ETCS equipment",
+   "abbreviation": "ETCS CBTC"
+  },
+  "M7": {
+   "short": "Door and door system faults",
+   "description": "Door and door system faults",
+   "abbreviation": "DOORS"
+  },
+  "M8": {
+   "short": "Other technical failures above the solebar",
+   "description": "Other technical failures above the solebar",
+   "abbreviation": "ABOVE SBAR"
+  },
+  "M9": {
+   "short": "Reported fleet equipment defect - no fault found",
+   "description": "Reported fleet equipment defect - no fault found",
+   "abbreviation": "FLEET NFF"
+  },
+  "M0": {
+   "short": "Confirmed train cab-based safety system fault",
+   "description": "Confirmed train cab-based safety system fault (including GSM-R)",
+   "abbreviation": "CAB SAFETY"
+  },
+  "NA": {
+   "short": "On-train TASS/tilt failure",
+   "description": "On-train TASS/tilt failure",
+   "abbreviation": "TASS/TILT"
+  },
+  "NI": {
+   "short": "Depot infrastructure problems",
+   "description": "Depot infrastructure problems",
+   "abbreviation": "DEPOT INF"
+  },
+  "NS": {
+   "short": "Delays as a result of train servicing activities",
+   "description": "Delays as a result of train servicing activities",
+   "abbreviation": "SERVICING"
+  },
+  "NT": {
+   "short": "Cancellations as a result of a lack of availability of serviceable rolling stock",
+   "description": "Cancellations as a result of a lack of availability of serviceable rolling stock",
+   "abbreviation": "LACK R STOCK"
+  },
+  "OA": {
+   "short": "Regulation decision made with best endeavours",
+   "description": "Regulation decision made with best endeavours",
+   "abbreviation": "ENDVR REG"
+  },
+  "OB": {
+   "short": "Delayed by signaller not applying applicable regulating policy",
+   "description": "Delayed by signaller not applying applicable regulating policy",
+   "abbreviation": "REGULATION"
+  },
+  "OC": {
+   "short": "Signaller including mis-routing",
+   "description": "Signaller including mis-routing (not ERTMS/CBTC/ETCS related)",
+   "abbreviation": "SIGNALLER"
+  },
+  "OD": {
+   "short": "Delays due to national/regional/route operations directives or route control decision or directive",
+   "description": "Delays due to national/regional/route operations directives or route control decision or directive",
+   "abbreviation": "NR CONTROL"
+  },
+  "OE": {
+   "short": "Failure to lay Sandite or operate Railhead Conditioning train as programmed",
+   "description": "Failure to lay Sandite or operate Railhead Conditioning train as programmed",
+   "abbreviation": "RHC PROG"
+  },
+  "OF": {
+   "short": "Delay due to incorrect ETCS/CBTC system or equipment operation by signaller/controller",
+   "description": "Delay due to incorrect ETCS/CBTC system or equipment operation by signaller/controller",
+   "abbreviation": "ETCS CTRL"
+  },
+  "OG": {
+   "short": "Ice on conductor rail/OHLE",
+   "description": "Ice on conductor rail/OHLE",
+   "abbreviation": "ICING"
+  },
+  "OH": {
+   "short": "ARS/TMS/SARS software problem",
+   "description": "ARS/TMS/SARS software problem (excluding scheduling issues and technical failures)",
+   "abbreviation": "ARS / TMS"
+  },
+  "OJ": {
+   "short": "Fire affecting station building or on platform, affecting operators not booked to call at that station",
+   "description": "Fire affecting station building or on platform, affecting operators not booked to call at that station",
+   "abbreviation": "STN FIRE"
+  },
+  "OK": {
+   "short": "Delay caused by operating staff oversight, issues or absence",
+   "description": "Delay caused by operating staff oversight, issues or absence (excluding signallers and control)",
+   "abbreviation": "OPTG STAFF"
+  },
+  "OL": {
+   "short": "Signal box not open during booked hours",
+   "description": "Signal box not open during booked hours",
+   "abbreviation": "BOX CLOSED"
+  },
+  "OM": {
+   "short": "Technical failure associated with a railhead conditioning train",
+   "description": "Technical failure associated with a railhead conditioning train",
+   "abbreviation": "RHC FAIL"
+  },
+  "ON": {
+   "short": "Investigated and concluded delays not reallocated to a train operator within contractual timescales",
+   "description": "Investigated and concluded delays not reallocated to a train operator within contractual timescales",
+   "abbreviation": "NR CONTRCT"
+  },
+  "OQ": {
+   "short": "Incorrect Simplifier",
+   "description": "Incorrect Simplifier (where produced by operations staff)",
+   "abbreviation": "SIMPLIFIER"
+  },
+  "OR": {
+   "short": "LOM directive or signaller correctly applying local operations instructions",
+   "description": "LOM directive or signaller correctly applying local operations (Box) instructions (unless applied due to a late running train or infrastructure accepted design limitation)",
+   "abbreviation": "BOX INSTR"
+  },
+  "OS": {
+   "short": "Late start or delays to railhead conditioning or ghost train due to its own activity and not in reaction to another incident",
+   "description": "Late start or delays to railhead conditioning (RHC) or ghost train due to its own activity and not in reaction to another incident",
+   "abbreviation": "RHC LATE"
+  },
+  "OT": {
+   "short": "Operational Safety TSR/ESR implemented for operational Safety reasons and/or sighting issues relating to foot crossings, level crossings or signals",
+   "description": "Operational Safety TSR/ESR implemented for operational Safety reasons and/or sighting issues relating to foot crossings, level crossings or signals (Not vegetation caused)",
+   "abbreviation": "OPS SPEED"
+  },
+  "OU": {
+   "short": "Delays not investigated by Network Rail",
+   "description": "Delays not investigated by Network Rail",
+   "abbreviation": "NOT INVEST"
+  },
+  "OV": {
+   "short": "Fire or evacuation due to fire alarm affecting Network Rail buildings other than stations not due to vandalism",
+   "description": "Fire or evacuation due to fire alarm affecting Network Rail buildings other than stations not due to vandalism",
+   "abbreviation": "NR FIRE"
+  },
+  "OW": {
+   "short": "Connections held where the prime incident causing delay to the incoming train is a FOC responsibility incident and the next departing service is scheduled to depart less than 60 minutes later than the train being held",
+   "description": "Connections held where the prime incident causing delay to the incoming train is a FOC responsibility incident and the next departing service is scheduled to depart less than 60 minutes later than the train being held",
+   "abbreviation": "FOC CONECT"
+  },
+  "OZ": {
+   "short": "Other Network Rail operating causes",
+   "description": "Other Network Rail operating causes",
+   "abbreviation": "OPTG OTHER"
+  },
+  "PA": {
+   "short": "Published TSR associated with planned engineering works where time loss is within engineering allowance",
+   "description": "Published TSR associated with planned engineering works where time loss is within engineering allowance",
+   "abbreviation": "PLANND ENG"
+  },
+  "PB": {
+   "short": "Published TSR due to condition of asset where time loss is within engineering allowance",
+   "description": "Published TSR due to condition of asset (not associated with engineering work) where time loss is within engineering allowance",
+   "abbreviation": "PLANND CON"
+  },
+  "PD": {
+   "short": "System generated cancellation",
+   "description": "System generated cancellation (NOT to be attributed to manually); pre-planned cancellations done through Network Rail train planning systems to be coded PD",
+   "abbreviation": "SYSTM CANC"
+  },
+  "PE": {
+   "short": "Planned cancellation due to Network Rail restrictions of use where that cancellation is identified and agreed prior to 22.00 the day before the schedule runs",
+   "description": "Planned cancellation due to Network Rail restrictions of use (including engineering work) where that cancellation is identified and agreed prior to 22.00 the day before the schedule runs",
+   "abbreviation": "NR P CANC"
+  },
+  "PF": {
+   "short": "Planned engineering work where a published diversion/SLW is not provided for in the schedule but where time loss is within engineering allowance",
+   "description": "Planned engineering work where a published diversion/SLW is not provided for in the schedule but where time loss is within engineering allowance",
+   "abbreviation": "DIVRSN SLW"
+  },
+  "PG": {
+   "short": "Planned cancellation due to train operator requirements where that cancellation is identified and agreed prior to 22.00 the day before the schedule runs",
+   "description": "Planned cancellation due to train operator requirements where that cancellation is identified and agreed prior to 22.00 the day before the schedule runs",
+   "abbreviation": "OP P CAPE"
+  },
+  "PJ": {
+   "short": "Cancellation of a duplicate or erroneous schedule or an identified duplicate, false or erroneous delay",
+   "description": "Cancellation of a duplicate or erroneous schedule or an identified duplicate, false or erroneous delay (NOT berth off set related)",
+   "abbreviation": "DUPLICATE"
+  },
+  "PL": {
+   "short": "Exclusion commercially agreed and documented between Network Rail and train operator",
+   "description": "Exclusion commercially agreed and documented between Network Rail and train operator",
+   "abbreviation": "AGREED EXC"
+  },
+  "PN": {
+   "short": "Freight and non-applicable passenger VSTP service delays of under 5 minutes caused by regulation and/or time lost in running",
+   "description": "Freight and non-applicable passenger VSTP service delays of under 5 minutes caused by regulation and/or time lost in running (VSTP schedule delay ONLY where that delay causes no reactionary delay)",
+   "abbreviation": "VSTP DELAY"
+  },
+  "PT": {
+   "short": "Authorised TRUST reporting anomalies or inaccuracies relating to berth off sets",
+   "description": "Authorised TRUST reporting anomalies or inaccuracies relating to berth off sets",
+   "abbreviation": "TRUST ANOM"
+  },
+  "QA": {
+   "short": "WTT schedule and/or LTP process including incorrect simplifiers",
+   "description": "WTT schedule and/or LTP process including incorrect simplifiers (where produced by Capacity Planning)",
+   "abbreviation": "WTT SCHED"
+  },
+  "QB": {
+   "short": "Planned engineering work - diversion/SLW not timetabled",
+   "description": "Planned engineering work - diversion/SLW not timetabled (outside the Timetable Planning Rules)",
+   "abbreviation": "DIVRSN/SLW"
+  },
+  "QH": {
+   "short": "Adhesion problems due to leaf contamination",
+   "description": "Adhesion problems due to leaf contamination (not the result of noncompliant vegetation management)",
+   "abbreviation": "RAILCONTAM"
+  },
+  "QI": {
+   "short": "Cautioning due to railhead leaf contamination",
+   "description": "Cautioning due to railhead leaf contamination",
+   "abbreviation": "CAUTCONTAM"
+  },
+  "QJ": {
+   "short": "Special working for leaf-fall track circuit operation",
+   "description": "Special working for leaf-fall track circuit operation",
+   "abbreviation": "LEAVES T/C"
+  },
+  "QM": {
+   "short": "Train schedule VAR/STP process including incorrect simplifiers",
+   "description": "Train schedule VAR/STP process including incorrect simplifiers (where produced by Capacity Planning)",
+   "abbreviation": "STP SCHED"
+  },
+  "QN": {
+   "short": "VSTP schedule/VSTP process",
+   "description": "VSTP schedule/VSTP process (TSI created schedule)",
+   "abbreviation": "VSTP SCHED"
+  },
+  "QP": {
+   "short": "Reactionary Delay to \"P\" coded possession",
+   "description": "Reactionary Delay to \"P\" coded possession",
+   "abbreviation": "PLND REACT"
+  },
+  "QT": {
+   "short": "Delay accepted by Network Rail as part of a commercial agreement where no substantive delay reason is identified",
+   "description": "Delay accepted by Network Rail as part of a commercial agreement where no substantive delay reason is identified",
+   "abbreviation": "COMMERCIAL",
+   "removed": "2020"
+  },
+  "RA": {
+   "short": "Station buildings and facilities",
+   "description": "Station buildings and facilities (including platforms)",
+   "abbreviation": "STN BLDNGS"
+  },
+  "RB": {
+   "short": "Passengers joining/alighting",
+   "description": "Passengers joining/alighting",
+   "abbreviation": "PASSENGERS"
+  },
+  "RC": {
+   "short": "Pre-booked assistance for a person with reduced mobility joining/alighting",
+   "description": "Pre-booked assistance for a person with reduced mobility joining/alighting",
+   "abbreviation": "BKD ASSIST"
+  },
+  "RD": {
+   "short": "Attaching/detaching/shunter/watering",
+   "description": "Attaching/detaching/shunter/watering",
+   "abbreviation": "ATT/DETACH"
+  },
+  "RE": {
+   "short": "Lift/escalator defect/failure",
+   "description": "Lift/escalator defect/failure",
+   "abbreviation": "LIFT/ESC"
+  },
+  "RH": {
+   "short": "Station evacuated due to fire alarm Fire or fire alarm preventing access to stations/platforms",
+   "description": "Station evacuated due to fire alarm Fire or fire alarm preventing access to stations/platforms",
+   "abbreviation": "FIRE ALARM"
+  },
+  "RI": {
+   "short": "Waiting connections from other trains - not authorised by TOC control and not part of a connection policy",
+   "description": "Waiting connections from other trains - not authorised by TOC control and not part of a connection policy",
+   "abbreviation": "UNAUTH CON"
+  },
+  "RJ": {
+   "short": "Special Stop Orders - not authorised by TOC control",
+   "description": "Special Stop Orders - not authorised by TOC control",
+   "abbreviation": "UNAUTH SSO"
+  },
+  "RK": {
+   "short": "Waiting passenger connections arranged by station staff in accordance with pre-authorised TOC arrangements",
+   "description": "Waiting passenger connections arranged by station staff in accordance with pre-authorised TOC arrangements (outside of agreed TOC/Network Rail connection policies)",
+   "abbreviation": "AUTH CON"
+  },
+  "RL": {
+   "short": "Special Stop Orders authorised by TOC control",
+   "description": "Special Stop Orders authorised by TOC control (including any delay at point of issue)",
+   "abbreviation": "AUTH SSO"
+  },
+  "RM": {
+   "short": "Waiting connections from other transport modes - not authorised by TOC control",
+   "description": "Waiting connections from other transport modes - not authorised by TOC control",
+   "abbreviation": "XTNL UNAUT"
+  },
+  "RO": {
+   "short": "Passengers taken ill on platform",
+   "description": "Passengers taken ill on platform",
+   "abbreviation": "PASS ILL"
+  },
+  "RP": {
+   "short": "Passenger dropped object whilst boarding/alighting from train and train delayed at TOC request",
+   "description": "Passenger dropped object whilst boarding/alighting from train and train delayed at TOC request",
+   "abbreviation": "PASS DROP"
+  },
+  "RQ": {
+   "short": "Un-booked assistance for a person with reduced mobility joining/alighting",
+   "description": "Un-booked assistance for a person with reduced mobility joining/alighting",
+   "abbreviation": "UBKD ASST"
+  },
+  "RR": {
+   "short": "Loading or unloading reserved bicycles",
+   "description": "Loading or unloading reserved bicycles",
+   "abbreviation": "BIKE RSVD"
+  },
+  "RS": {
+   "short": "Loading or unloading unreserved bicycles",
+   "description": "Loading or unloading unreserved bicycles",
+   "abbreviation": "BIKE URSVD"
+  },
+  "RT": {
+   "short": "Loading luggage",
+   "description": "Loading luggage",
+   "abbreviation": "LUGGAGE"
+  },
+  "RU": {
+   "short": "Locating lost luggage",
+   "description": "Locating lost luggage",
+   "abbreviation": "LOST LUGG"
+  },
+  "RV": {
+   "short": "Customer information system failure",
+   "description": "Customer information system failure",
+   "abbreviation": "PASS INFO"
+  },
+  "RW": {
+   "short": "Station flooding not the result of weather, where the water has not emanated from Network Rail maintained infrastructure/network",
+   "description": "Station flooding (including issues with drains) not the result of weather, where the water has not emanated from Network Rail maintained infrastructure/network",
+   "abbreviation": "STN FLOOD"
+  },
+  "RX": {
+   "short": "Station delays as a result of overcrowding due to unplanned events or incidents where causal event is not determined",
+   "description": "Station delays as a result of overcrowding due to unplanned events or incidents (e.g result of line or station closure) where causal event is not determined",
+   "abbreviation": "UNPL EVENT"
+  },
+  "RY": {
+   "short": "Mishap - station operating causes",
+   "description": "Mishap - station operating causes",
+   "abbreviation": "STN MISHAP"
+  },
+  "RZ": {
+   "short": "Other station operating causes",
+   "description": "Other station operating causes",
+   "abbreviation": "STN OTHER"
+  },
+  "R1": {
+   "short": "Station staff dispatch issues including dispatch errors",
+   "description": "Station staff dispatch issues including dispatch errors",
+   "abbreviation": "DISPATCH"
+  },
+  "R2": {
+   "short": "Late TRTS given by station staff",
+   "description": "Late TRTS given by station staff",
+   "abbreviation": "LATE TRTS"
+  },
+  "R3": {
+   "short": "Station staff unavailable - missing or uncovered",
+   "description": "Station staff unavailable - missing or uncovered",
+   "abbreviation": "STAFF MSNG"
+  },
+  "R4": {
+   "short": "Station staff split responsibility - unable to cover all duties",
+   "description": "Station staff split responsibility - unable to cover all duties",
+   "abbreviation": "STAFF DUTY"
+  },
+  "R5": {
+   "short": "Station staff error - e.g. wrong announcements, misdirection",
+   "description": "Station staff error - e.g. wrong announcements, misdirection",
+   "abbreviation": "STAFF ERR"
+  },
+  "R7": {
+   "short": "Station delays as a result of overcrowding due to planned events",
+   "description": "Station delays as a result of overcrowding due to planned events (e.g. sports fixtures, concerts)",
+   "abbreviation": "PLND EVENT"
+  },
+  "R8": {
+   "short": "Delay at staffed station believed to be operator cause and information required from operator",
+   "description": "Delay at staffed station believed to be operator cause and information required from operator (station responsibility)",
+   "abbreviation": "STF UNEX"
+  },
+  "TA": {
+   "short": "Train-crew/loco/stock/unit diagram issues other than in connection with emergency timetables",
+   "description": "Train-crew/loco/stock/unit diagram issues other than in connection with emergency timetables",
+   "abbreviation": "DIAG ISSUE"
+  },
+  "TB": {
+   "short": "Train cancelled or delayed as a result of ad hoc train operator control requests or decisions",
+   "description": "Train cancelled or delayed as a result of ad hoc train operator control requests or decisions",
+   "abbreviation": "TOC REQEST"
+  },
+  "TC": {
+   "short": "Agreed mitigation resource plan issues",
+   "description": "Agreed mitigation resource plan (crew/stock) issues",
+   "abbreviation": "EMRG PLAN"
+  },
+  "TF": {
+   "short": "Seat reservation problems",
+   "description": "Seat reservation problems",
+   "abbreviation": "SEAT RESVN"
+  },
+  "TG": {
+   "short": "Driver",
+   "description": "Driver",
+   "abbreviation": "TOC DRIVER"
+  },
+  "TH": {
+   "short": "conductor/train manager",
+   "description": "(Senior) conductor/train manager",
+   "abbreviation": "T-MGR/COND"
+  },
+  "TI": {
+   "short": "Train-crew rostering problem",
+   "description": "Train-crew rostering problem",
+   "abbreviation": "ROSTERING"
+  },
+  "TK": {
+   "short": "Train catering staff",
+   "description": "Train catering staff (including contractors)",
+   "abbreviation": "CATERING"
+  },
+  "TJ": {
+   "short": "Tail lamp or headlamp missing, not lit or wrongly displayed",
+   "description": "Tail lamp or headlamp missing, not lit or wrongly displayed",
+   "abbreviation": "LAMP ISSUE"
+  },
+  "TM": {
+   "short": "Connection from other trains authorised by TOC control but not part of a connection policy",
+   "description": "Connection from other trains authorised by TOC control but not part of a connection policy",
+   "abbreviation": "AUTH CONN"
+  },
+  "TN": {
+   "short": "Late presentation from the continent",
+   "description": "Late presentation from the continent",
+   "abbreviation": "LATE CHUNL"
+  },
+  "TO": {
+   "short": "Time lost en-route believed to be operator cause and information required from operator",
+   "description": "Time lost en-route believed to be operator cause and information required from operator (operations responsibility)",
+   "abbreviation": "LIR UNEX"
+  },
+  "TP": {
+   "short": "Special stop orders",
+   "description": "Special stop orders",
+   "abbreviation": "AUTH SSO"
+  },
+  "TR": {
+   "short": "Altered workings that have been requested by train operating companies in advance",
+   "description": "Altered workings that have been requested by train operating companies in advance",
+   "abbreviation": "TOC DIRECT"
+  },
+  "TS": {
+   "short": "Delay due to incorrect ETCS system or equipment operation by driver",
+   "description": "Delay due to incorrect ETCS system or equipment operation by driver",
+   "abbreviation": "ETCS DVR"
+  },
+  "TT": {
+   "short": "Autumn-attribution Neutral Zone delays",
+   "description": "Autumn-attribution Neutral Zone delays (See Supplementary Autumn Attribution Guidance)",
+   "abbreviation": "LF NEUTRAL"
+  },
+  "TW": {
+   "short": "Driver adhering to company professional driving standards or policy",
+   "description": "Driver adhering to company professional driving standards or policy",
+   "abbreviation": "PRO DRIVER"
+  },
+  "TX": {
+   "short": "Delays incurred on non-Network Rail running lines or networks including London Underground",
+   "description": "Delays incurred on non-Network Rail running lines or networks including London Underground (except fleet related delays)",
+   "abbreviation": "OTH NETWK"
+  },
+  "TY": {
+   "short": "Mishap-Train operating Company cause",
+   "description": "Mishap-Train operating Company cause",
+   "abbreviation": "TOC MISHAP"
+  },
+  "TZ": {
+   "short": "Other Passenger train operating Company causes",
+   "description": "Other Passenger train operating Company causes",
+   "abbreviation": "TOC OTHER"
+  },
+  "T2": {
+   "short": "Delay at unstaffed station to non-DOO train",
+   "description": "Delay at unstaffed station to non-DOO train",
+   "abbreviation": "NONDOO STN"
+  },
+  "T3": {
+   "short": "Waiting connections from other transport modes - authorised by TOC control",
+   "description": "Waiting connections from other transport modes - authorised by TOC control",
+   "abbreviation": "XTNL AUTH"
+  },
+  "T4": {
+   "short": "Loading Supplies",
+   "description": "Loading Supplies (including catering)",
+   "abbreviation": "SUPPLIES"
+  },
+  "T8": {
+   "short": "Delay at unstaffed Station believed to be operator cause and information required from operator",
+   "description": "Delay at unstaffed Station believed to be operator cause and information required from operator (operations responsibility)",
+   "abbreviation": "USTF UNEX"
+  },
+  "VA": {
+   "short": "Disorder, drunks or trespass",
+   "description": "Disorder, drunks or trespass",
+   "abbreviation": "DISORDER"
+  },
+  "VB": {
+   "short": "Vandalism and/or theft",
+   "description": "Vandalism and/or theft",
+   "abbreviation": "VANDALISM"
+  },
+  "VC": {
+   "short": "Fatalities and/or injuries sustained whilst on a platform as the result of being struck by a train or falling from a train Station platform closure in consequence of someone being struck by a train",
+   "description": "Fatalities and/or injuries sustained whilst on a platform as the result of being struck by a train or falling from a train Station platform closure in consequence of someone being struck by a train",
+   "abbreviation": "FATALITIES"
+  },
+  "VD": {
+   "short": "Passenger taken ill or incurring non-malicious injury",
+   "description": "Passenger taken ill or incurring non-malicious injury",
+   "abbreviation": "ILL PASS"
+  },
+  "VE": {
+   "short": "Ticket irregularities or refusals to pay",
+   "description": "Ticket irregularities or refusals to pay",
+   "abbreviation": "TICKET IRR"
+  },
+  "VF": {
+   "short": "Fire caused by vandalism",
+   "description": "Fire caused by vandalism",
+   "abbreviation": "VANDL FIRE"
+  },
+  "VG": {
+   "short": "Police searching train",
+   "description": "Police searching train",
+   "abbreviation": "POLICE-TRN"
+  },
+  "VH": {
+   "short": "Passenger communication cord, door egress or emergency train alarm operated",
+   "description": "Passenger communication cord, door egress or emergency train alarm operated",
+   "abbreviation": "PASS COMM"
+  },
+  "VI": {
+   "short": "Security alert affecting stations and depots",
+   "description": "Security alert affecting stations and depots",
+   "abbreviation": "SEC ALERT"
+  },
+  "VR": {
+   "short": "Driver adhering to company professional driving standards or policies during severe weather conditions that are not fleet related",
+   "description": "Driver adhering to company professional driving standards or policies during severe weather conditions that are not fleet related",
+   "abbreviation": "PRO DRIVER"
+  },
+  "VW": {
+   "short": "Severe weather affecting passenger fleet equipment including following company standards/policies or rule book instructions",
+   "description": "Severe weather affecting passenger fleet equipment including following company standards/policies or rule book instructions",
+   "abbreviation": "SEV WEATHR"
+  },
+  "VX": {
+   "short": "External events occurring on the LUL or other non NR running lines",
+   "description": "External events occurring on the LUL or other non NR running lines",
+   "abbreviation": "LUL CAUSES"
+  },
+  "VZ": {
+   "short": "Other passenger or external causes the responsibility of TOC",
+   "description": "Other passenger or external causes the responsibility of TOC",
+   "abbreviation": "EXT OTHER"
+  },
+  "V8": {
+   "short": "Train striking or being struck by a bird",
+   "description": "Train striking or being struck by a bird",
+   "abbreviation": "BIRDSTRIKE"
+  },
+  "XA": {
+   "short": "Trespass",
+   "description": "Trespass (including non-intentional)",
+   "abbreviation": "TRESPASS"
+  },
+  "XB": {
+   "short": "Vandalism or theft",
+   "description": "Vandalism or theft (including the placing of objects on the line)",
+   "abbreviation": "VANDALS"
+  },
+  "XC": {
+   "short": "Fatalities or injuries caused by being hit by train",
+   "description": "Fatalities or injuries caused by being hit by train (including non-intentional)",
+   "abbreviation": "FATALITIES"
+  },
+  "XD": {
+   "short": "Level crossing incidents including misuse and emergency services being prioritised over rail services",
+   "description": "Level crossing incidents including misuse and emergency services being prioritised over rail services",
+   "abbreviation": "XING INCDT"
+  },
+  "XE": {
+   "short": "Fleet-related safety issues originating from outside of the network",
+   "description": "Fleet-related safety issues (including GSM-R calls) originating from outside of the network",
+   "abbreviation": "NON-TAC"
+  },
+  "XF": {
+   "short": "Police searching the line",
+   "description": "Police searching the line",
+   "abbreviation": "POLICE-RLY",
+   "removed": "2020"
+  },
+  "XH": {
+   "short": "Severe heat affecting infrastructure the responsibility of Network Rail",
+   "description": "Severe heat affecting infrastructure the responsibility of Network Rail (excluding heat related speed restrictions)",
+   "abbreviation": "SEV HEAT"
+  },
+  "XI": {
+   "short": "Security alert affecting the Network Rail network",
+   "description": "Security alert affecting the Network Rail network (including line blocks taken for emergency services attending an off Network Rail network incident)",
+   "abbreviation": "SEC ALERT"
+  },
+  "XJ": {
+   "short": "Asset failures caused by heat in external ambient air temperatures exceeding Network Rail design standards in the vicinity",
+   "description": "Asset failures caused by heat in external ambient air temperatures exceeding Network Rail design standards in the vicinity",
+   "abbreviation": "ASSET HEAT"
+  },
+  "XK": {
+   "short": "National Grid power supply failure where local area is also affected",
+   "description": "National Grid power supply failure where local area is also affected (including outages, surges, blips where standby generator or UPS is installed and working)",
+   "abbreviation": "NATL GRID"
+  },
+  "XL": {
+   "short": "Fire external to but directly affecting the Network Rail network",
+   "description": "Fire external to but directly affecting the Network Rail network (including line blocks taken for emergency services attending an incident not directly affecting the Network Rail network)",
+   "abbreviation": "EXTL FIRES"
+  },
+  "XM": {
+   "short": "External utility incident including gas, water mains, overhead power lines or roadworks",
+   "description": "External utility incident including gas, water mains, overhead power lines or roadworks",
+   "abbreviation": "EX UTILITY"
+  },
+  "XN": {
+   "short": "Road or crossing related incidents including cars on the line, level crossing misuse and emergency services being prioritised over rail services",
+   "description": "Road or crossing related incidents including cars on the line, level crossing misuse and emergency services being prioritised over rail services (NOT bridge strikes)",
+   "abbreviation": "ROAD/XING"
+  },
+  "XO": {
+   "short": "External trees, building or structures encroaching or falling onto Network Rail network infrastructure also including aircraft and airport safety or operational related incidents",
+   "description": "External trees, building or structures encroaching or falling onto Network Rail network infrastructure (not due to weather or vandalism) also including aircraft and airport safety or operational related incidents",
+   "abbreviation": "EXT OBJECT"
+  },
+  "XP": {
+   "short": "Bridge Strike",
+   "description": "Bridge Strike",
+   "abbreviation": "BRIDGE HIT"
+  },
+  "XQ": {
+   "short": "Swing bridge open for river or canal traffic",
+   "description": "Swing bridge open for river or canal traffic",
+   "abbreviation": "BRIDGE OPN"
+  },
+  "XR": {
+   "short": "Cable vandalism or theft",
+   "description": "Cable vandalism or theft",
+   "abbreviation": "CABLE VAND"
+  },
+  "XT": {
+   "short": "Severe snow or ice affecting infrastructure which is the responsibility of Network Rail",
+   "description": "Severe snow or ice affecting infrastructure which is the responsibility of Network Rail (including implementation of key route strategy)",
+   "abbreviation": "SEV SNOW"
+  },
+  "XU": {
+   "short": "Sunlight on signal or dispatch equipment where all reasonable mitigation has been taken",
+   "description": "Sunlight on signal or dispatch equipment where all reasonable mitigation has been taken",
+   "abbreviation": "SUN OBSCUR"
+  },
+  "XV": {
+   "short": "Fire or evacuation due to fire alarm of Network Rail buildings due to vandalism",
+   "description": "Fire or evacuation due to fire alarm of Network Rail buildings due to vandalism (not including stations)",
+   "abbreviation": "VANDL FIRE"
+  },
+  "XW": {
+   "short": "High winds affecting infrastructure the responsibility of Network Rail including objects on the line due to the effect of weather",
+   "description": "High winds affecting infrastructure the responsibility of Network Rail including objects on the line due to the effect of weather",
+   "abbreviation": "HIGH WIND"
+  },
+  "X1": {
+   "short": "Visibility in semaphore signalled areas, or special working for fog and falling snow implemented by Network Rail - in all signalling areas",
+   "description": "Visibility in semaphore signalled areas, or special working for fog and falling snow implemented by Network Rail - in all signalling areas (including special working for level crossing visibility)",
+   "abbreviation": "SPL WRKING"
+  },
+  "X2": {
+   "short": "Severe flooding beyond that which could be mitigated on Network Rail infrastructure",
+   "description": "Severe flooding beyond that which could be mitigated on Network Rail infrastructure",
+   "abbreviation": "SEV FLOOD"
+  },
+  "X3": {
+   "short": "Lightning strike - damage to protected systems",
+   "description": "Lightning strike - damage to protected systems",
+   "abbreviation": "LIGHTNING"
+  },
+  "X4": {
+   "short": "Forecast or actual extreme winds, heat or rain requiring imposition of blanket speed restrictions or implementation of key route strategy in accordance with group standards or other national operational safety instructions",
+   "description": "Forecast or actual extreme winds, heat or rain requiring imposition of blanket speed restrictions or implementation of key route strategy in accordance with group standards or other national operational safety instructions",
+   "abbreviation": "KRS / BLKT"
+  },
+  "X8": {
+   "short": "Animal strike or incursion not within the control of Network Rail",
+   "description": "Animal strike or incursion not within the control of Network Rail",
+   "abbreviation": "EXT ANIMAL"
+  },
+  "X9": {
+   "short": "Points failure caused by severe snow or ice where heaters are fitted and working as designed",
+   "description": "Points failure caused by severe snow or ice where heaters are fitted and working as designed",
+   "abbreviation": "PNTS SNOW"
+  },
+  "YA": {
+   "short": "Lost path - regulated for train running less late",
+   "description": "Lost path - regulated for train running less late",
+   "abbreviation": "REG-ONTIME"
+  },
+  "YB": {
+   "short": "Lost path - regulated for another later running train",
+   "description": "Lost path - regulated for another later running train",
+   "abbreviation": "REG-LATE"
+  },
+  "YC": {
+   "short": "Lost path - following train running less late",
+   "description": "Lost path - following train running less late",
+   "abbreviation": "FOL-ONTIME"
+  },
+  "YD": {
+   "short": "Lost path - following another later running train",
+   "description": "Lost path - following another later running train",
+   "abbreviation": "FOL-LATE"
+  },
+  "YE": {
+   "short": "Waiting path onto/from single line",
+   "description": "Waiting path onto/from single line",
+   "abbreviation": "WTG S/LINE"
+  },
+  "YG": {
+   "short": "Regulated in accordance with regulation policy",
+   "description": "Regulated in accordance with regulation policy",
+   "abbreviation": "REG INSTRC"
+  },
+  "YI": {
+   "short": "Late arrival of booked inward stock",
+   "description": "Late arrival of booked inward stock (inward and outward trains are operated under the same track access contract)",
+   "abbreviation": "INWD STOCK"
+  },
+  "YJ": {
+   "short": "Late arrival of booked inward train-crew",
+   "description": "Late arrival of booked inward train-crew (where the inward and outward trains worked by that train-crew are operated under the same track access contract)",
+   "abbreviation": "INWD CREW"
+  },
+  "YL": {
+   "short": "Waiting passenger connections within connections policy, contingency plan or otherwise agreed by NR/TOC",
+   "description": "Waiting passenger connections within connections policy, contingency plan or otherwise agreed by NR/TOC",
+   "abbreviation": "AUTHSD CON"
+  },
+  "YM": {
+   "short": "Special stop orders within the contingency plan or agreed by NR/TOC",
+   "description": "Special stop orders within the contingency plan or agreed by NR/TOC",
+   "abbreviation": "AUTHSD SSO"
+  },
+  "YN": {
+   "short": "Service recovery - booked train crew, not available",
+   "description": "Service recovery - booked train crew, not available",
+   "abbreviation": "FIND CREW"
+  },
+  "YO": {
+   "short": "Waiting platform/station congestion/platform alteration",
+   "description": "Waiting platform/station congestion/platform alteration",
+   "abbreviation": "PLATFORM"
+  },
+  "YP": {
+   "short": "Delays due to diversions from booked route or line",
+   "description": "Delays due to diversions from booked route or line",
+   "abbreviation": "DIVERSION"
+  },
+  "YQ": {
+   "short": "Passenger overcrowding caused by a train being of short-formation",
+   "description": "Passenger overcrowding caused by a train being of short-formation",
+   "abbreviation": "SHRT FRMD"
+  },
+  "YR": {
+   "short": "Tactical cancellation for service recovery not caused by late running",
+   "description": "Tactical cancellation for service recovery not caused by late running",
+   "abbreviation": "SR CNCL"
+  },
+  "YT": {
+   "short": "Reactionary delay to a train that is not leaving the network, by a train that is leaving the network",
+   "description": "Reactionary delay to a train that is not leaving the network, by a train that is leaving the network",
+   "abbreviation": "NON NR INF"
+  },
+  "YU": {
+   "short": "Service recovery - booked rolling stock, not available",
+   "description": "Service recovery - booked rolling stock, not available",
+   "abbreviation": "UNIT SWAPS"
+  },
+  "YV": {
+   "short": "Tactical intervention holding a train back at origin or at a strategic location en-route due to a line blocking incident on the train’s booked route",
+   "description": "Tactical intervention holding a train back at origin or at a strategic location en-route due to a line blocking incident on the train’s booked route",
+   "abbreviation": "HELD BACK"
+  },
+  "YX": {
+   "short": "Passenger overcrowding caused by delay or cancellation of another train or its own late running",
+   "description": "Passenger overcrowding caused by delay or cancellation of another train or its own late running",
+   "abbreviation": "OVER CRWD"
+  },
+  "ZS": {
+   "short": "No cause ascertainable for a sub-threshold delay causing threshold reactionary",
+   "description": "No cause ascertainable for a sub-threshold delay causing threshold reactionary (where agreed by both parties)",
+   "abbreviation": "NOCAUSE AS"
+  },
+  "ZU": {
+   "short": "No cause identified after full investigation by both parties",
+   "description": "No cause identified after full investigation by both parties (a ‘full investigation’ will be one including all avenues of investigation agreed as reasonable by both parties)",
+   "abbreviation": "NOCAUSE ID"
+  },
+  "ZW": {
+   "short": "Uninvestigated cancellations system roll-ups only",
+   "description": "Uninvestigated cancellations system roll-ups only",
+   "abbreviation": "SYS CANC"
+  },
+  "ZX": {
+   "short": "Uninvestigated late start system roll-ups only",
+   "description": "Uninvestigated late start system roll-ups only",
+   "abbreviation": "SYS L-STRT"
+  },
+  "ZY": {
+   "short": "Uninvestigated station overtime system roll-ups only",
+   "description": "Uninvestigated station overtime system roll-ups only",
+   "abbreviation": "SYS OTIME"
+  },
+  "ZZ": {
+   "short": "Uninvestigated loss in running system roll-ups only",
+   "description": "Uninvestigated loss in running system roll-ups only",
+   "abbreviation": "SYS LIR"
+  }
+ }
+}

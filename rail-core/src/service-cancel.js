@@ -1,3 +1,5 @@
+import { reasonText, trustReasonText } from "./reason-codes.js";
+
 /** A call the train has already recorded. Estimates do not count. */
 export function callWasRecorded(call) {
   return [call?.ata, call?.atd, call?.atp].some((value) => String(value || "").trim());
@@ -15,11 +17,26 @@ export function trustCancelReason(code, tiploc) {
   return tiploc ? `${base}@${String(tiploc).toUpperCase()}` : base;
 }
 
+/** `DARWIN:100` is a cancellation reason Darwin gave, by its code. */
+export function parseDarwinCancel(reason) {
+  const match = /^DARWIN:(\d{1,4})$/.exec(String(reason || "").trim());
+  return match ? { code: match[1] } : null;
+}
+
+export function darwinCancelReason(code) {
+  return `DARWIN:${String(code).trim()}`;
+}
+
 export function cancellationReason(reason) {
   const text = String(reason || "").trim();
+  const darwin = parseDarwinCancel(text);
+  if (darwin) return { source: "darwin", reason: reasonText("cancellation", darwin.code) ?? "Cancelled", code: darwin.code };
   const trust = parseTrustCancel(text);
   if (!trust) return { source: "ts", reason: text || "Cancelled" };
-  const out = { source: "ts", reason: trust.tiploc ? "Cancelled en route" : "Cancelled" };
+  // The cause in words when the code is known, after "Cancelled en route" where it started part way.
+  const cause = trustReasonText(trust.code);
+  const lead = trust.tiploc ? "Cancelled en route" : "Cancelled";
+  const out = { source: "ts", reason: cause ? (trust.tiploc ? `${lead}: ${cause}` : cause) : lead };
   if (trust.code) out.code = trust.code;
   return out;
 }

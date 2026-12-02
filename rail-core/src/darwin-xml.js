@@ -1,3 +1,4 @@
+import { darwinCancelReason } from "./service-cancel.js";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { adoptUidOntoRid, hhmm, liveKind, openCatalog, openDayDb, operatingDayYmd, platformText, upsertCall, upsertService } from "./db.js";
@@ -117,7 +118,10 @@ export function parseDarwinPportXml(xml) {
   const toc = normalizeToc(xml.match(/\btoc="([^"]+)"/)?.[1]);
   const trainId = xml.match(/\btrainId="([^"]+)"/)?.[1] ?? null;
   const fullJourney = /<(?:ns\d*:)?(?:OR|DT)\b/i.test(xml);
-  const isCancel = /<ns\d*:cancel|<cancel[\s>]/i.test(xml) ? 1 : 0;
+  // Darwin's reasons are numbers: the code is kept, and reason-codes.js gives its wording.
+  const cancelCode = xml.match(/<(?:ns\d*:)?cancelReason\b[^>]*>\s*(\d{1,4})\s*<\/(?:ns\d*:)?cancelReason>/i)?.[1] ?? null;
+  const lateCode = xml.match(/<(?:ns\d*:)?LateReason\b[^>]*>\s*(\d{1,4})\s*<\/(?:ns\d*:)?LateReason>/i)?.[1] ?? null;
+  const isCancel = /<ns\d*:cancel|<cancel[\s>]/i.test(xml) || cancelCode ? 1 : 0;
 
   const locations = [];
   const locRe =
@@ -186,7 +190,8 @@ export function parseDarwinPportXml(xml) {
   const formation = parseFormationXml(xml);
   const associations = extractDarwinAssociationsXml(xml);
   if (!locations.length) {
-    if (!formation) return null;
+    // A live update with no timing points still carries the reason, and the formation if it has one.
+    if (!formation && !lateCode && !cancelCode) return null;
     return {
       service: {
         rid,
@@ -202,8 +207,8 @@ export function parseDarwinPportXml(xml) {
         via: null,
         service_type: "passenger",
         cancelled: isCancel,
-        cancel_reason: null,
-        delay_reason: null,
+        cancel_reason: isCancel && cancelCode ? darwinCancelReason(cancelCode) : null,
+        delay_reason: lateCode,
         is_charter: 0,
         category: null,
         headcode: trainId,
@@ -232,8 +237,8 @@ export function parseDarwinPportXml(xml) {
       via: null,
       service_type: "passenger",
       cancelled: isCancel,
-      cancel_reason: null,
-      delay_reason: null,
+      cancel_reason: isCancel && cancelCode ? darwinCancelReason(cancelCode) : null,
+      delay_reason: lateCode,
       is_charter: 0,
       category: null,
       headcode: trainId,
