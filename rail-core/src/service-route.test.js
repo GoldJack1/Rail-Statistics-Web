@@ -168,3 +168,11 @@ test("a service is routed through its calls alone, in one request", async () => 
   assert.ok(answer.path);
   assert.deepEqual(asked, [2]);
 });
+
+test("a service cancelled outright keeps its planned stops, and only a stop cancelled on one that runs is left off", () => {
+  const cancelled = (index, lat, lng) => ({ ...stop(index, lat, lng), cancelled: true });
+  const whole = readStops({ stops: [cancelled(0, 54, -1), cancelled(1, 54.1, -1)] });
+  assert.deepEqual(whole.map((s) => s.cancelled), [false, false]);
+  const partly = readStops({ stops: [stop(0, 54, -1), cancelled(1, 54.1, -1)] });
+  assert.deepEqual(partly.map((s) => s.cancelled), [false, true]);
+});

@@ -95,6 +95,8 @@ export function readStops(body) {
     });
   }
   stops.sort((a, b) => a.index - b.index);
+  // A service cancelled outright has no stop that still runs, so its planned line is drawn.
+  if (stops.length && stops.every((stop) => stop.cancelled)) for (const stop of stops) stop.cancelled = false;
   return stops;
 }
 

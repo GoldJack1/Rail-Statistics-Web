@@ -654,6 +654,9 @@ export function journeyMapStops(
   extra?: TiplocCoordMap,
 ): JourneyMapStop[] {
   const out: JourneyMapStop[] = []
+  // A service cancelled outright has no stop that still runs, so its planned line is drawn. Only a stop cancelled
+  // on a service that runs elsewhere is left off the line.
+  const wholeCancelled = (stops || []).length > 0 && stops.every((stop) => Boolean(stop.cancelledAtStop))
   for (let i = 0; i < (stops || []).length; i++) {
     const stop = stops[i]
     const stn = matchStationCoord(stop, stations)
@@ -680,7 +683,7 @@ export function journeyMapStops(
       crs: stop.crs,
       calling: kind === 'stop',
       kind,
-      cancelled: Boolean(stop.cancelledAtStop),
+      cancelled: !wholeCancelled && Boolean(stop.cancelledAtStop),
       platform: platform || null,
       path: String(stop.path || '').trim() || null,
       line: String(stop.line || '').trim() || null,

@@ -98,6 +98,26 @@ describe('serviceJourneyMap', () => {
     expect(mapped.map((p) => p.tpl)).toEqual(['LEEDS', 'YORK'])
   })
 
+  it('draws the planned line of a service cancelled outright, and leaves off only a stop cancelled on one that runs', () => {
+    const cancelled = { cancelledAtStop: true }
+    const whole = journeyMapStops(
+      [
+        stop('LEEDS', 'Leeds', 'OR', { crs: 'LDS', ptd: '12:00', ...cancelled }),
+        stop('YORK', 'York', 'DT', { crs: 'YRK', pta: '12:25', ...cancelled }),
+      ],
+      stations,
+    )
+    expect(whole.map((p) => p.cancelled)).toEqual([false, false])
+    const partly = journeyMapStops(
+      [
+        stop('LEEDS', 'Leeds', 'OR', { crs: 'LDS', ptd: '12:00' }),
+        stop('YORK', 'York', 'DT', { crs: 'YRK', pta: '12:25', ...cancelled }),
+      ],
+      stations,
+    )
+    expect(partly.map((p) => p.cancelled)).toEqual([false, true])
+  })
+
   it('routes through the calls only, leaving a pass and a junction as markers', () => {
     const mapped = journeyMapStops(
       [
