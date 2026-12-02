@@ -4,7 +4,6 @@ import { useCallback, useRef, useState } from 'react'
 import { fetchDarwin } from '@/utils/darwinReadyFetch'
 import { adminIdToken } from '@/utils/adminIdToken'
 import { junctionEdits } from '@/utils/trackSnap'
-import { invalidateRail } from '@/utils/ourRail'
 
 export type TrackPoint = [number, number]
 export type TrackSource = 'imported' | 'edited' | 'hidden' | 'added'
@@ -224,8 +223,7 @@ export function useTrackEditor() {
         return
       }
       after?.()
-      invalidateRail()
-      setMessage(`${done}${body?.mirrored ? ' on dev and live' : ''}. Service lines use it from the next time they are drawn.`)
+      setMessage(`${done}${body?.mirrored ? ' on dev and live' : ''}.`)
       refresh()
     } catch {
       setMessage('Failed. Check your connection and try again.')

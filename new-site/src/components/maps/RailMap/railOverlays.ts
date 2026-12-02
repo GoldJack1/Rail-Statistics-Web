@@ -59,17 +59,27 @@ export function showsToday(history: HistoryView): boolean {
   return history.mode !== 'year' || history.year >= PRESENT_YEAR
 }
 
-export interface RailOverlayState extends RailMapSettings {
-  lines: LineFeatures
+export interface RailLayersOptions {
+  /** The colour of the track: `tracksRailInk(basemap)`. Black on a light map, light grey on a dark map or satellite. */
+  ink: string
+  showRailwayMap: boolean
+  operationalOnly: boolean
+  history: HistoryView
+  /** The layer to put the railway under, usually the first place name, so names stay readable. */
+  beforeId?: string
+}
+
+/** The first label layer of a style, which the railway goes under. */
+export function firstLabelLayer(map: maplibregl.Map): string | undefined {
+  return map.getStyle().layers?.find((layer) => layer.type === 'symbol')?.id
 }
 
 /**
- * Puts the railway layers and the page's lines on a loaded style, or brings them up to date if they are there. A new
- * style has none of them, so this is run on every style load as well as when a setting changes.
+ * Puts the railway on a loaded style, or brings it up to date if it is there: the lines in use (or every line, or the
+ * lines of one year) from OpenRailwayMap and OpenHistoricalMap. A new style has none of it, so run this on every style
+ * load as well as when a setting changes. Any map can use it, whatever else it draws.
  */
-export function installRailOverlays(map: maplibregl.Map, { basemap, showRailwayMap, operationalOnly, history, lines }: RailOverlayState) {
-  // Black track on a light map, light grey on a dark map or satellite, as on the maps page.
-  const ink = tracksRailInk(basemap)
+export function installRailLayers(map: maplibregl.Map, { ink, showRailwayMap, operationalOnly, history, beforeId }: RailLayersOptions) {
   const onDark = ink !== '#000000'
   const casing = onDark ? '#000000' : '#ffffff'
 
@@ -91,7 +101,7 @@ export function installRailOverlays(map: maplibregl.Map, { basemap, showRailwayM
         // Lines that are gone are dashed, the ones that were open are solid.
         'line-dasharray': ['case', ['in', ['get', 'type'], ['literal', ['disused', 'abandoned', 'razed']]], ['literal', [2, 2]], ['literal', [1, 0]]],
       },
-    })
+    }, beforeId)
   }
   map.setFilter('ohm-rail', historyFilter(history))
   map.setLayoutProperty('ohm-rail', 'visibility', history.mode === 'present' ? 'none' : 'visible')
@@ -115,7 +125,7 @@ export function installRailOverlays(map: maplibregl.Map, { basemap, showRailwayM
       filter: inUse,
       layout: { 'line-cap': 'butt', 'line-join': 'round' },
       paint: { 'line-color': ink, 'line-width': ['interpolate', ['linear'], ['zoom'], 0, 0.4, 7, 1.1] },
-    })
+    }, beforeId)
   }
   const kinds: Array<[string, maplibregl.FilterSpecification, number, number]> = [
     ['', ['all', inUse, ['!', ['has', 'service']]], 7, 1.6],
@@ -137,17 +147,42 @@ export function installRailOverlays(map: maplibregl.Map, { basemap, showRailwayM
           part === 'casing'
             ? { 'line-color': casing, 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, width * 1.8, 16, width * 5] }
             : { 'line-color': ink, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, width * 0.7, 16, width * 2.4] },
-      })
+      }, beforeId)
     }
   }
   if (!map.getSource('orm')) {
     map.addSource('orm', { type: 'raster', tiles: ORM_RASTER_TILES, tileSize: 256, maxzoom: RAIL_MAX_ZOOM, attribution: ORM_RASTER_ATTRIBUTION })
   }
-  if (!map.getLayer('orm')) map.addLayer({ id: 'orm', type: 'raster', source: 'orm' })
+  if (!map.getLayer('orm')) map.addLayer({ id: 'orm', type: 'raster', source: 'orm' }, beforeId)
 
   const today = showsToday(history)
   map.setLayoutProperty('orm', 'visibility', showRailwayMap && today && !operationalOnly ? 'visible' : 'none')
   for (const id of PRESENT_LAYERS) map.setLayoutProperty(id, 'visibility', showRailwayMap && today && operationalOnly ? 'visible' : 'none')
+}
+
+/** Shows or hides the railway layers a map has, without touching the rest of its settings. */
+export function setRailLayersVisible(map: maplibregl.Map, visible: boolean, operationalOnly = true) {
+  const raster = visible && !operationalOnly
+  const present = visible && operationalOnly
+  if (map.getLayer('orm')) map.setLayoutProperty('orm', 'visibility', raster ? 'visible' : 'none')
+  for (const id of PRESENT_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', present ? 'visible' : 'none')
+}
+
+/**
+ * The railway for a map that draws it with the usual settings: lines in use, now, under the place names. The two
+ * older maps use this; `RailMap` passes its viewer's settings to `installRailLayers` instead.
+ */
+export function attachRailLayers(map: maplibregl.Map, ink: string, visible = true) {
+  installRailLayers(map, { ink, showRailwayMap: visible, operationalOnly: true, history: { mode: 'present' }, beforeId: firstLabelLayer(map) })
+}
+
+export interface RailOverlayState extends RailMapSettings {
+  lines: LineFeatures
+}
+
+/** The railway and the page's lines, for `RailMap`. See `installRailLayers`. */
+export function installRailOverlays(map: maplibregl.Map, { basemap, showRailwayMap, operationalOnly, history, lines }: RailOverlayState) {
+  installRailLayers(map, { ink: tracksRailInk(basemap), showRailwayMap, operationalOnly, history, beforeId: firstLabelLayer(map) })
 
   // The page's own lines go last, so they are drawn over the railway.
   if (!map.getSource('lines')) map.addSource('lines', { type: 'geojson', data: lines })

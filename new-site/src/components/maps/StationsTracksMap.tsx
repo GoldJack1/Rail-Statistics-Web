@@ -28,7 +28,7 @@ import { isStationVisibleInTimelineStep, type SuperTramTimelineCutoff } from '..
 import { STATIONS_MAP_EMPTY_CENTER, STATIONS_MAP_FIT_MAX_ZOOM, STATIONS_MAP_SINGLE_STATION_ZOOM } from '../../utils/mapsFitBounds'
 import { linkedVertices, snapToTracks, snapWithin, metresPerPixel, type LinkedVertex } from '../../utils/trackSnap'
 import { adminIdToken } from '../../utils/adminIdToken'
-import { attachRailLayers, invalidateRail, refreshRail, setRailVisible } from '../../utils/ourRail'
+import { attachRailLayers, setRailLayersVisible } from './RailMap/railOverlays'
 import { tracksRailInk } from '../../utils/tracksDarkStyle'
 import {
   canonicalTracksBasemap,
@@ -949,12 +949,8 @@ export default function StationsTracksMap({
       for (const id of ['track-hit', 'track-line']) {
         if (instance.getLayer(id)) instance.setLayoutProperty(id, 'visibility', viewMode === 'track' ? 'visible' : 'none')
       }
-      // The rail, with the hand edits in, shows in every view but the editor, which draws it itself.
-      setRailVisible(instance, viewMode !== 'track')
-      if (viewMode !== 'track') {
-        invalidateRail()
-        void refreshRail(instance)
-      }
+      // The railway shows in every view but the editor, which draws the track it edits itself.
+      setRailLayersVisible(instance, viewMode !== 'track')
     }
     apply()
     if (!showStations) {

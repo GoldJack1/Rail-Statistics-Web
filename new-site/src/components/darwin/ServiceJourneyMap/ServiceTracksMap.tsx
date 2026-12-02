@@ -30,7 +30,7 @@ import {
   tracksRouteCasing,
   type TracksBasemap,
 } from '../../../utils/tracksDarkStyle'
-import { attachRailLayers } from '../../../utils/ourRail'
+import { attachRailLayers } from '../../maps/RailMap/railOverlays'
 import { ensurePmtiles } from '../../../utils/pmtilesProtocol'
 import { routeTracksJourney, splitRouteGaps } from '../../../utils/tracksRailRoute'
 import type { ServiceDetail, ServiceStop } from '../../../types/darwin'
@@ -351,7 +351,7 @@ export function ServiceTracksMap({
     let tipsBound = false
     const addRouteLayers = () => {
       if (map.getSource('tracks-route')) return
-      // Hand-edited and drawn track, under the route line.
+      // The railway (lines in use), under the route line.
       attachRailLayers(map, tracksRailInk(basemapRef.current))
       map.addSource('tracks-route', { type: 'geojson', data: EMPTY })
       map.addSource('tracks-extra-route', { type: 'geojson', data: EMPTY })
