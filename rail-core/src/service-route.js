@@ -17,6 +17,7 @@ import { platformCoordsFor } from "./quai-platforms.js";
 import { gateCrossing } from "./gate-crossing.js";
 import { gatesForRoute } from "./marker-overrides.js";
 import { readPlatformRules } from "./platform-rules.js";
+import { withLilleEuropeVia } from "./eurostar.js";
 import { rsRailPath, rsRailRouterStamp } from "./rs-rail-router/path.js";
 
 /** Bumps every cache when the rail line is laid differently. */
@@ -551,9 +552,11 @@ export async function requestRailRoute(points) {
 export async function platformRailRoute(vias, route) {
   if (vias.length < 2) return { path: null, complete: true };
   const onPlatform = (via) => via.lat !== via.loose.lat || via.lng !== via.loose.lng;
-  const path = await route(vias.map((via) => (onPlatform(via) ? [via.lat, via.lng] : [via.lat, via.lng, { flex: true }])));
+  // A point to pass through, such as Lille Europe, is soft and not turned back at.
+  const pointOf = (via) => (via.gate ? [via.lat, via.lng, { gate: true }] : onPlatform(via) ? [via.lat, via.lng] : [via.lat, via.lng, { flex: true }]);
+  const path = await route(vias.map(pointOf));
   if (path) return { path, complete: true };
-  const stations = await route(vias.map((via) => [via.loose.lat, via.loose.lng, { flex: true }]));
+  const stations = await route(vias.map((via) => [via.loose.lat, via.loose.lng, via.gate ? { gate: true } : { flex: true }]));
   return { path: stations, complete: true };
 }
 
@@ -697,7 +700,8 @@ async function drawService(body, stops, options, cacheKey) {
   });
   const { platformAt, roadsAt, wire } = await loadPlatforms(mapped, lookup);
   const platformsMs = Date.now() - startedAt;
-  const vias = platformRouteWaypoints(mapped, platformAt, roadsAt);
+  // Eurostar runs on to Paris, Brussels and Amsterdam through Lille Europe, whether or not it calls there.
+  const vias = withLilleEuropeVia(platformRouteWaypoints(mapped, platformAt, roadsAt));
   const offLine = new Set();
   const drawn = await platformRailRoute(vias, route);
   const path = drawn.path && drawn.path.length >= 2 ? filletRailRoute(drawn.path) : null;
