@@ -18,6 +18,7 @@ import { createInterface } from "node:readline";
 import { gzipSync } from "node:zlib";
 import { GRAPH_FORMAT, GRAPH_VERSION } from "./graph-format.js";
 import { RailGraph } from "./graph.js";
+import { joinLooseEnds } from "./join.js";
 import { computeSides } from "./sides.js";
 import { classifyWay, RAILWAY_VALUES } from "./way-attributes.js";
 
@@ -78,18 +79,21 @@ const r6 = (n) => Math.round(n * 1e6) / 1e6;
  * The graph for some ways. `coord(id)` gives `[lat, lng]` for a node id, or undefined when it is not known.
  * Returns the columnar graph, ready for `writeRailGraph`.
  */
-export function buildRailGraph(ways, coord, source = {}) {
-  // How many times each node is used, counting a loop that visits a node twice as twice.
-  const uses = new Map();
+export function buildRailGraph(ways, nodeCoord, source = {}) {
   const usable = [];
   for (const way of ways) {
     const attributes = classifyWay(way.tags);
     if (!attributes) continue;
-    const refs = way.refs.filter((id) => coord(id));
+    const refs = way.refs.filter((id) => nodeCoord(id));
     if (refs.length < 2) continue;
     usable.push({ way, attributes, refs });
-    for (const id of refs) uses.set(id, (uses.get(id) ?? 0) + 1);
   }
+  // Track ends that stop just short of another track are joined to it, as the mapping meant.
+  const { coord, joined } = joinLooseEnds(usable, nodeCoord);
+
+  // How many times each node is used, counting a loop that visits a node twice as twice.
+  const uses = new Map();
+  for (const { refs } of usable) for (const id of refs) uses.set(id, (uses.get(id) ?? 0) + 1);
 
   const junctionIds = new Map();
   const junction = (id) => {
@@ -149,7 +153,7 @@ export function buildRailGraph(ways, coord, source = {}) {
   return {
     format: GRAPH_FORMAT,
     version: GRAPH_VERSION,
-    source: { ...source, builtAt: new Date().toISOString() },
+    source: { ...source, joinedEnds: joined, builtAt: new Date().toISOString() },
     counts: { junctions: junctionIds.size, edges: edges.a.length, points: geom.lat.length },
     edges,
     geom,

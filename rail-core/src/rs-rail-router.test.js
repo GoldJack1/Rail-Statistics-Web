@@ -363,3 +363,60 @@ test("a graph file of another version is refused with the way to fix it", () => 
   assert.throws(() => new RailGraph({ ...built, format: "something-else" }), /not an RSRailRouter graph file/);
   assert.throws(() => new RailGraph(null), /not an RSRailRouter graph file/);
 });
+
+// ── track ends that stop short of another track ─────────────────────────────────────────────────────────
+
+/** A graph of ways laid out by `at`, for the join tests. */
+function joinGraph(points, wayList) {
+  const map = new Map(Object.entries(points).map(([id, p]) => [Number(id), p]));
+  return new RailGraph(buildRailGraph(wayList, (id) => map.get(id)));
+}
+const route2 = (graph, from, to, mode = "soft") =>
+  new RSRailRouter(graph).route({ points: [from, to], modes: [mode, mode], reverse: [false, false] });
+
+test("a track that ends 2 m short of another is joined to it, so the router can go from one to the other", () => {
+  const points = { 1: at(0, 0), 2: at(1000, 0), 3: at(2000, 0), 4: at(1000, -400), 5: at(1000, -2) };
+  const graph = joinGraph(points, [
+    { id: 1, tags: { ...rail }, refs: [1, 2, 3] },
+    { id: 2, tags: { ...rail }, refs: [4, 5] },
+  ]);
+  // Without the join these two are separate: with it, the branch reaches the main line.
+  const out = route2(graph, at(1000, -400), at(2000, 0));
+  assert.ok(!out.error, out.error);
+  assert.ok(out.distanceM > 1350 && out.distanceM < 1500, `got ${out.distanceM}`);
+});
+
+test("a track that ends 5 m short and points at another is joined, one that runs alongside is not", () => {
+  const points = { 1: at(0, 0), 2: at(2000, 0), 3: at(1000, -400), 4: at(1000, -5), 5: at(0, -4.5), 6: at(1000, -4.5) };
+  const pointing = joinGraph(points, [
+    { id: 1, tags: { ...rail }, refs: [1, 2] },
+    { id: 2, tags: { ...rail }, refs: [3, 4] },
+  ]);
+  assert.ok(!route2(pointing, at(1000, -400), at(2000, 0)).error, "an end pointing at the line is joined");
+
+  // A second track 4.5 m beside the main line, ending 4.5 m from it but running parallel, is left alone.
+  const beside = joinGraph(points, [
+    { id: 1, tags: { ...rail }, refs: [1, 2] },
+    { id: 2, tags: { ...rail }, refs: [5, 6] },
+  ]);
+  assert.ok(route2(beside, at(0, -4.5), at(2000, 0), "hard").error, "a track alongside is not joined");
+});
+
+test("two tracks that end 2 m apart, end to end, are joined", () => {
+  const points = { 1: at(0, 0), 2: at(1000, 0), 3: at(1002, 0), 4: at(2000, 0) };
+  const graph = joinGraph(points, [
+    { id: 1, tags: { ...rail }, refs: [1, 2] },
+    { id: 2, tags: { ...rail }, refs: [3, 4] },
+  ]);
+  const out = route2(graph, at(0, 0), at(2000, 0));
+  assert.ok(!out.error, out.error);
+});
+
+test("an end far from every other track is a dead end and stays one", () => {
+  const points = { 1: at(0, 0), 2: at(2000, 0), 3: at(1000, -400), 4: at(1000, -30) };
+  const graph = joinGraph(points, [
+    { id: 1, tags: { ...rail }, refs: [1, 2] },
+    { id: 2, tags: { ...rail }, refs: [3, 4] },
+  ]);
+  assert.ok(route2(graph, at(1000, -400), at(2000, 0)).error);
+});
