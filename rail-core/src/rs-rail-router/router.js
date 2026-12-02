@@ -314,6 +314,7 @@ function routeThrough(graph, request) {
   }));
   const pieces = [];
   const snapped = [];
+  const legM = [];
 
   for (let leg = 0; leg < points.length - 1; leg++) {
     const targets = candidates[leg + 1];
@@ -323,6 +324,7 @@ function routeThrough(graph, request) {
     const reached = targets[result.target];
     snapped.push([reached.lat, reached.lng]);
     pieces.push(...result.pieces);
+    legM.push(Math.round(result.pieces.reduce((sum, piece) => sum + Math.abs(piece.to - piece.from), 0)));
 
     // The next leg leaves from where this one arrived. A train goes on in the way it was going, and may also
     // reverse where the stop allows it, at a cost.
@@ -347,6 +349,8 @@ function routeThrough(graph, request) {
     durationS: line.durationS,
     details: line.details,
     legs: points.length - 1,
+    /** How long each leg is, in metres, so a caller can see which stop sends a leg the long way. */
+    legM,
     tookMs: Math.round((performance.now() - started) * 10) / 10,
   };
 }

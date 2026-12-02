@@ -33,10 +33,10 @@ const lengthOf = (points) => {
 };
 
 /** The request for the points: soft where the exact track is not known, and no turning back at a gate. */
-export function requestFor(points, { relaxed = false } = {}) {
+export function requestFor(points, { relaxed = false, soften = null } = {}) {
   return {
     points: points.map((p) => [p[0], p[1]]),
-    modes: points.map((p) => (relaxed || p[2]?.flex || p[2]?.gate ? "soft" : "hard")),
+    modes: points.map((p, i) => (relaxed || soften?.has(i) || p[2]?.flex || p[2]?.gate ? "soft" : "hard")),
     reverse: points.map((p) => !p[2]?.gate),
     profile: "train",
   };
@@ -58,12 +58,45 @@ function stuckStop(error, count) {
   return null;
 }
 
+/** A leg is the long way round when its exact stops make it this much longer than the same leg on soft stops. */
+const LEG_SLACK = 1.25;
+const LEG_SLACK_M = 1500;
+
+/**
+ * The stops that send a leg the long way. An exact platform position can sit on a track that only reaches the stop
+ * from the wrong side, and the line then runs on for tens of kilometres and back. Each leg is compared with the
+ * same leg on soft stops, and the stops at the ends of one that is much longer are asked for soft instead.
+ */
+function stopsToSoften(router, list, routed) {
+  if (!routed.legM || routed.legM.length === 0) return null;
+  const soft = router.route(requestFor(list, { relaxed: true }));
+  if (soft.error || !soft.legM) return null;
+  const soften = new Set();
+  routed.legM.forEach((metres, leg) => {
+    if (metres > soft.legM[leg] * LEG_SLACK + LEG_SLACK_M) {
+      soften.add(leg);
+      soften.add(leg + 1);
+    }
+  });
+  return soften.size ? soften : null;
+}
+
 /** `{ path, leftOut }` for the points, or `{ error }`. */
 function drawn(router, points, relaxed) {
   let list = points;
   let leftOut = 0;
   for (let tries = 0; tries < MAX_TRIES; tries++) {
-    const routed = router.route(requestFor(list, { relaxed }));
+    let routed = router.route(requestFor(list, { relaxed }));
+    if (!routed.error && !relaxed) {
+      const soften = stopsToSoften(router, list, routed);
+      if (soften) {
+        const again = router.route(requestFor(list, { soften }));
+        if (!again.error && again.distanceM < routed.distanceM) {
+          console.log(`rs rail route: ${soften.size} stops asked for soft, ${Math.round(routed.distanceM)} m became ${Math.round(again.distanceM)} m`);
+          routed = again;
+        }
+      }
+    }
     if (!routed.error) return { path: routed.coordinates, leftOut };
     const blame = stuckStop(routed.error, list.length);
     if (blame === null) return { error: routed.error };

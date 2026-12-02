@@ -71,6 +71,41 @@ test("when the exact spots give no line, the stops are put on the nearest track 
   assert.deepEqual(router.modes, ["hard,hard", "soft,soft"]);
 });
 
+test("an exact stop that sends a leg the long way round is asked for soft, and the last stop stays exact", () => {
+  const BAD = -1.45;
+  const calls = [];
+  const router = {
+    route(request) {
+      calls.push(request.modes.join());
+      const { points, modes } = request;
+      // A leg is 10 km, or 100 km when an end of it is the bad stop asked for exactly.
+      const legM = points.slice(1).map((p, i) => {
+        const bad = (points[i][1] === BAD && modes[i] === "hard") || (p[1] === BAD && modes[i + 1] === "hard");
+        return bad ? 100_000 : 10_000;
+      });
+      return { coordinates: points, legM, distanceM: legM.reduce((a, b) => a + b, 0) };
+    },
+  };
+  const stops = [[53.8, -1.5], [53.85, BAD], [53.9, -1.4], [53.95, -1.3]];
+  const path = lineThrough(router, stops);
+  assert.ok(path);
+  // Asked for exactly, then on soft stops to compare, then with the stops at the ends of the long legs softened.
+  assert.deepEqual(calls, ["hard,hard,hard,hard", "soft,soft,soft,soft", "soft,soft,soft,hard"]);
+});
+
+test("a line with no long leg is asked for once on exact stops, and once on soft to check it", () => {
+  const calls = [];
+  const router = {
+    route(request) {
+      calls.push(request.modes.join());
+      const legM = request.points.slice(1).map(() => 10_000);
+      return { coordinates: request.points, legM, distanceM: legM.reduce((a, b) => a + b, 0) };
+    },
+  };
+  lineThrough(router, [[53.8, -1.5], [53.85, -1.45], [53.9, -1.4]]);
+  assert.deepEqual(calls, ["hard,hard,hard", "soft,soft,soft"]);
+});
+
 test("an end the track cannot reach gives no line", () => {
   const a = [53.8, -1.5];
   const b = [53.8, -1.49];
