@@ -15,7 +15,6 @@ import { delayMinutesTone, type CallingPatternTone } from '@/components/darwin/c
 import { betweenStationsLabel, inferProgressIndex } from '@/utils/serviceProgress'
 import { pointsOnTheLeg } from '@/utils/serviceJourneyMap'
 import { advertisedTime } from '@/utils/splitWorking'
-import { useEurostarRunningMiles } from '@/hooks/useEurostarRunningMiles'
 import { formatMilesAndChains, milesAndChainsTitle } from '@/utils/milesAndChains'
 import { formatQuarterClock } from '@/utils/quarterClock'
 import { railwayDayMinutesFromHhmm } from '@/utils/railwayOperatingDayUk'
@@ -811,7 +810,6 @@ export function ServiceStopList({
     return () => window.clearInterval(id)
   }, [historical, orderedStops])
   const showPasses = viewMode === 'detailed'
-  const mileageStops = useEurostarRunningMiles(orderedStops, showPasses)
   const reportedFull = historical || originStillToDepart(orderedStops, nowMins)
     ? null
     : inferProgressIndex(orderedStops, nowMins) ?? reportedIndex(orderedStops, location?.last?.tiploc)
@@ -819,7 +817,7 @@ export function ServiceStopList({
     Boolean(trimSeconds(stop.atd || stop.ata || stop.atp)) || isActualLiveKind(stop.liveKind)
   // Detailed keeps upcoming working passes as Expected; drop densify rows the train
   // has already gone past without a report (those were filling the list with "No report").
-  const visible = mileageStops
+  const visible = orderedStops
     .map((stop, index) => ({ stop: asBookedCall(stop), index }))
     .filter(({ stop, index }) => {
       const kind = slotKind(stop.slot)

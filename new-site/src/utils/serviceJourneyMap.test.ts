@@ -3,14 +3,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { ServiceStop } from '../types/darwin'
-import {
-  applyEurostarRailMiles,
-  continentalEurostarCoordinate,
-  eurostarRailChains,
-  metresAlongWaypoints,
-  pathLengthMetres,
-} from './eurostarContinental'
-import { formatMilesAndChains } from './milesAndChains'
+import { continentalEurostarCoordinate } from './eurostarContinental'
 import {
   interpolateAlongPath,
   interpolateLatLng,
@@ -646,40 +639,6 @@ describe('serviceJourneyMap', () => {
       [{ crsCode: 'PBN', tiploc: 'PARISND', stationName: 'Paris Nord', latitude: 51.074, longitude: 1.394 }],
     )
     expect(mapped[0]).toMatchObject({ lat: 48.8805227, lng: 2.3547846 })
-  })
-
-  it('extends Eurostar running miles along the rail path and drops the Folkestone chord', () => {
-    const calls = [
-      stop('STPANCI', 'St Pancras International', 'OR', { crs: 'SPX', cumMiles: 0 }),
-      stop('YWAYSJN', 'York Way South Junction', 'PP', { cumMiles: 0.96 }),
-      stop('CHUNCTR', 'Eurotunnel Boundary (Ctrl)', 'PP', { cumMiles: 68.94 }),
-      stop('PARISND', 'Paris Nord', 'DT', { crs: 'PBN', cumMiles: 80.7 }),
-    ]
-    expect(eurostarRailChains(calls)).toEqual([[2, 3]])
-    const pending = applyEurostarRailMiles(calls, {})
-    expect(pending[0].cumMiles).toBe(0)
-    expect(pending[1].cumMiles).toBe(0.96)
-    expect(pending[2].cumMiles).toBe(68.94)
-    expect(pending[3].cumMiles).toBeNull()
-    expect(pending[3].cumM).toBeNull()
-    const railMetres = 300_000
-    const routed = applyEurostarRailMiles(calls, { '2:3': railMetres })
-    const parisMetres = 68.94 * 1609.344 + railMetres
-    expect(routed[3].cumM).toBeCloseTo(parisMetres, 3)
-    expect(routed[3].cumMiles).toBeGreaterThan(200)
-    expect(formatMilesAndChains({ metres: routed[3].cumM })).not.toBe('80m 56ch')
-    const chord: [number, number][] = [
-      [51.09421, 1.12965],
-      [48.8805227, 2.3547846],
-    ]
-    const viaLille: [number, number][] = [
-      [51.09421, 1.12965],
-      [50.6360451, 3.0712488],
-      [48.8805227, 2.3547846],
-    ]
-    expect(pathLengthMetres(viaLille)).toBeGreaterThan(pathLengthMetres(chord))
-    const along = metresAlongWaypoints(viaLille, [viaLille[0], viaLille[2]])
-    expect(along?.[1]).toBeCloseTo(pathLengthMetres(viaLille), 3)
   })
 
   it('snaps a between-stations live point onto the rail path', () => {
