@@ -19,3 +19,6 @@ credentials.json
 
 # Local credentials — never commit
 /ignore/
+
+# Output of rail-core/scripts/find-rail-gaps.mjs, which can make it again
+rail-core/gaps/
