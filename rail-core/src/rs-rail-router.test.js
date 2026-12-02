@@ -420,3 +420,22 @@ test("an end far from every other track is a dead end and stays one", () => {
   ]);
   assert.ok(route2(graph, at(1000, -400), at(2000, 0)).error);
 });
+
+// ── extracts that overlap ───────────────────────────────────────────────────────────────────────────────
+
+test("a way that is in two extracts is read once", async () => {
+  const { Readable } = await import("node:stream");
+  const { readOpl } = await import("./rs-rail-router/ingest.js");
+  const text = [
+    "n1 x-1.5 y53.8",
+    "n2 x-1.4 y53.8",
+    "w10 Nn1,n2 Trailway=rail",
+    // The same nodes and way again, as the next extract along carries them.
+    "n1 x-1.5 y53.8",
+    "n2 x-1.4 y53.8",
+    "w10 Nn1,n2 Trailway=rail",
+    "w11 Nn1,n2 Trailway=rail",
+  ].join("\n");
+  const { ways } = await readOpl(Readable.from([text]));
+  assert.deepEqual(ways.map((w) => w.id), [10, 11]);
+});

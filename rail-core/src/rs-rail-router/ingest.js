@@ -177,6 +177,8 @@ export async function readOpl(input) {
   const lat = [];
   const lng = [];
   const ways = [];
+  // Extracts of neighbouring regions overlap at their edges, so a way can come twice. It is kept once.
+  const seenWays = new Set();
   const lines = createInterface({ input, crlfDelay: Infinity });
   for await (const line of lines) {
     const row = parseOplLine(line);
@@ -185,7 +187,8 @@ export async function readOpl(input) {
       nodeIndex.set(row.id, lat.length);
       lat.push(row.lat);
       lng.push(row.lng);
-    } else {
+    } else if (!seenWays.has(row.id)) {
+      seenWays.add(row.id);
       ways.push(row);
     }
   }
@@ -197,23 +200,28 @@ export async function readOpl(input) {
 }
 
 /** The graph from a PBF file. Needs the `osmium` command. */
-export async function buildRailGraphFromPbf(pbfPath, { osmium = process.env.OSMIUM_PATH || "osmium", log = () => {} } = {}) {
+export async function buildRailGraphFromPbf(pbfPaths, { osmium = process.env.OSMIUM_PATH || "osmium", log = () => {} } = {}) {
+  const files = Array.isArray(pbfPaths) ? pbfPaths : [pbfPaths];
   const work = mkdtempSync(join(tmpdir(), "rs-rail-"));
   try {
-    const filtered = join(work, "rail.osm.pbf");
-    log(`filtering railway ways from ${pbfPath}`);
-    const filter = spawnSync(
-      osmium,
-      ["tags-filter", pbfPath, ...RAILWAY_VALUES.map((value) => `w/railway=${value}`), "-o", filtered, "--overwrite"],
-      { encoding: "utf8" },
-    );
-    if (filter.status !== 0) throw new Error(`osmium tags-filter failed: ${filter.stderr || filter.error?.message}`);
+    // Each extract is cut down to its railway ways (with their nodes) first, so the join below is small.
+    const filtered = files.map((file, i) => {
+      const out = join(work, `rail-${i}.osm.pbf`);
+      log(`filtering railway ways from ${file}`);
+      const filter = spawnSync(
+        osmium,
+        ["tags-filter", file, ...RAILWAY_VALUES.map((value) => `w/railway=${value}`), "-o", out, "--overwrite"],
+        { encoding: "utf8" },
+      );
+      if (filter.status !== 0) throw new Error(`osmium tags-filter failed: ${filter.stderr || filter.error?.message}`);
+      return out;
+    });
 
-    const header = spawnSync(osmium, ["fileinfo", "-g", "header.option.osmosis_replication_timestamp", pbfPath], { encoding: "utf8" });
+    const header = spawnSync(osmium, ["fileinfo", "-g", "header.option.osmosis_replication_timestamp", files[0]], { encoding: "utf8" });
     const osmTimestamp = header.status === 0 ? header.stdout.trim() || null : null;
 
     log("reading ways and nodes");
-    const child = spawn(osmium, ["cat", "-f", "opl,add_metadata=false", filtered, "-o", "-"], { stdio: ["ignore", "pipe", "inherit"] });
+    const child = spawn(osmium, ["cat", "-f", "opl,add_metadata=false", ...filtered, "-o", "-"], { stdio: ["ignore", "pipe", "inherit"] });
     const exited = new Promise((resolve, reject) => {
       child.on("error", reject);
       child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`osmium cat exited with ${code}`))));
@@ -223,7 +231,7 @@ export async function buildRailGraphFromPbf(pbfPath, { osmium = process.env.OSMI
     log(`${ways.length} ways, ${nodeCount} nodes`);
 
     log("building the graph");
-    const data = buildRailGraph(ways, coord, { file: pbfPath.split("/").pop(), osmTimestamp });
+    const data = buildRailGraph(ways, coord, { file: files.map((file) => file.split("/").pop()).join(", "), osmTimestamp });
     log("working out which side each track runs on");
     return addSides(data);
   } finally {
@@ -231,7 +239,6 @@ export async function buildRailGraphFromPbf(pbfPath, { osmium = process.env.OSMI
   }
 }
 
-/** Writes the graph as gzipped JSON. */
 export async function writeRailGraph(file, graph) {
   await mkdir(dirname(file), { recursive: true });
   const body = gzipSync(Buffer.from(JSON.stringify(graph)), { level: 6 });
