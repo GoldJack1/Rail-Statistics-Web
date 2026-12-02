@@ -396,3 +396,18 @@ test("a long daytime gap is not treated as an overnight", () => {
     ["EARLY", "MID", "LATE"],
   );
 });
+
+test("a reported pass stays in running order when the first call left a minute early", () => {
+  const rows = [
+    { tiploc: "KNGX", wtd: "16:39", atd: "16:38" },
+    { tiploc: "FNPK", wtp: "16:43", atp: "16:43" },
+    { tiploc: "WLWYNN", atp: "16:56:56" },
+    { tiploc: "DONC", wta: "18:20", wtd: "18:22", ata: "18:21", atd: "18:23" },
+    { tiploc: "DONCRMT", atp: "18:28:50" },
+    { tiploc: "FZW", wtp: "18:50", atp: "18:51" },
+  ];
+  assert.deepEqual(
+    sortCallsByWttTime(rows).map((row) => row.tiploc),
+    ["KNGX", "FNPK", "WLWYNN", "DONC", "DONCRMT", "FZW"],
+  );
+});

@@ -409,6 +409,17 @@ export function sortCallsByWttTime(rows) {
       return (Number(a.row.seq) || 0) - (Number(b.row.seq) || 0) || a.index - b.index;
     })
     .map((item) => item.row);
+  // A booked call sits at its booked time moved by how early or late it ran, so a train that left a minute early
+  // does not wrap round to the end of the day when its live clock is read against the journey start.
+  const placeRank = (row) => {
+    const booked = timetableSeconds(row);
+    const live = liveSeconds(row);
+    if (booked == null) return rank(live);
+    if (live == null) return rank(booked);
+    let delta = (normaliseSeconds(live) - normaliseSeconds(booked) + DAY_SECONDS) % DAY_SECONDS;
+    if (delta > DAY_SECONDS / 2) delta -= DAY_SECONDS;
+    return rank(booked) + delta;
+  };
   floating.sort((a, b) => (rank(liveSeconds(a.row)) ?? 1e15) - (rank(liveSeconds(b.row)) ?? 1e15) || a.index - b.index);
   for (const item of floating) {
     const at = rank(liveSeconds(item.row));
@@ -418,7 +429,7 @@ export function sortCallsByWttTime(rows) {
     }
     let index = ordered.length;
     for (let i = 0; i < ordered.length; i++) {
-      const ref = rank(liveSeconds(ordered[i]) ?? timetableSeconds(ordered[i]));
+      const ref = placeRank(ordered[i]);
       if (ref == null) continue;
       if (ref > at) {
         index = i;
