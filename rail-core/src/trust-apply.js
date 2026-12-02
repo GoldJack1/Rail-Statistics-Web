@@ -334,6 +334,61 @@ function forWriteDays(dataDir, operatingDay, rid, fn) {
   return days;
 }
 
+/**
+ * True when the schedule was activated again, as another train, after this train was cancelled. TRUST reinstates a
+ * cancelled schedule that way as often as with a reinstatement message: the cancelled train id is left as it was
+ * and a new one runs in its place.
+ */
+function reactivatedAfter(db, uid, cancelledTrainId, cancelledAt) {
+  if (!uid || !cancelledTrainId) return false;
+  return Boolean(
+    db
+      .prepare(`SELECT 1 FROM trust_trains WHERE uid = ? COLLATE NOCASE AND train_id != ? AND activated_at > ? LIMIT 1`)
+      .get(String(uid), String(cancelledTrainId), Number(cancelledAt) || 0),
+  );
+}
+
+/** The train id and time of the latest cancel message that was for this service, or null. */
+function latestCancelFor(db, dataDir, rid) {
+  const events = db
+    .prepare(`SELECT train_id, json, received_at FROM trust_events WHERE event_type = '0002' ORDER BY received_at DESC LIMIT 5000`)
+    .all();
+  for (const event of events) {
+    let body = null;
+    try {
+      body = event.json ? JSON.parse(event.json)?.body || {} : {};
+    } catch {
+      continue;
+    }
+    const mapped = event.train_id ? db.prepare(`SELECT uid FROM trust_trains WHERE train_id = ?`).get(event.train_id) : null;
+    const uid = body.train_uid || body.uid || mapped?.uid || null;
+    const loc = corpusByStanox(dataDir, body.loc_stanox);
+    if (resolveRid(db, { ...body, train_id: event.train_id, uid }, loc?.tiploc) === rid) {
+      return { trainId: event.train_id, receivedAt: Number(event.received_at) };
+    }
+  }
+  return null;
+}
+
+/**
+ * A new activation of a schedule whose earlier train was cancelled, in whole or en route, brings the service back.
+ * It is told by the service: it is cancelled by TRUST, and the cancel was for a different train than the one now active.
+ */
+function reinstateIfReactivated(db, dataDir, uid, activeTrainId) {
+  if (!uid || !activeTrainId) return false;
+  const rows = db
+    .prepare(`SELECT rid FROM services WHERE uid = ? COLLATE NOCASE AND cancel_reason LIKE 'TRUST:0002%'`)
+    .all(String(uid));
+  let reinstated = false;
+  for (const row of rows) {
+    const cancelledBy = latestCancelFor(db, dataDir, row.rid);
+    if (!cancelledBy || cancelledBy.trainId === String(activeTrainId)) continue;
+    applyReinstate(db, row.rid);
+    reinstated = true;
+  }
+  return reinstated;
+}
+
 export function healTrustCancellations(db, dataDir) {
   const events = db
     .prepare(
@@ -361,6 +416,12 @@ export function healTrustCancellations(db, dataDir) {
     const rid = resolveRid(db, { ...body, uid }, loc?.tiploc);
     if (!rid) continue;
     if (event.event_type === "0005") {
+      applyReinstate(db, rid);
+      continue;
+    }
+    // The schedule was activated again after this cancel: the service was reinstated, so the cancel is not applied again.
+    const serviceUid = uid || db.prepare(`SELECT uid FROM services WHERE rid = ?`).get(rid)?.uid || null;
+    if (reactivatedAfter(db, serviceUid, event.train_id, event.received_at)) {
       applyReinstate(db, rid);
       continue;
     }
@@ -412,6 +473,7 @@ export function applyTrustFrame(dataDir, message, ymd = operatingDayYmd(), opts 
     recordTrustEvent(db, message, header, body);
     if (type === "0001") {
       applyTrustActivation(db, body);
+      reinstateIfReactivated(db, dataDir, body.train_uid || body.uid, body.train_id);
       return;
     }
     if (type === "0002") {
