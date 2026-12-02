@@ -1,0 +1,13 @@
+[Unit]
+Description=rail-core 03:02 UK Darwin timetable reference files and reason codes
+After=network.target
+
+[Service]
+Type=oneshot
+# It waits up to DARWIN_REF_WAIT_MIN (30) minutes for the day's file, so allow for that.
+TimeoutStartSec=45min
+WorkingDirectory=/home/darwin/rail-core
+EnvironmentFile=/home/darwin/rail-core/.env
+Environment=TZ=Europe/London
+ExecStart=/usr/bin/node src/fetch-darwin-ref.js
+User=darwin

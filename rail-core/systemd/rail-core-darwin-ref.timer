@@ -1,0 +1,10 @@
+[Unit]
+Description=03:02 Europe/London Darwin timetable reference files
+
+[Timer]
+OnCalendar=*-*-* 03:02:00 Europe/London
+Persistent=true
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
