@@ -29,6 +29,7 @@ import { platformCoords } from "./quai-platforms.js";
 import { readPlatformRules, savePlatformFixes } from "./platform-rules.js";
 import { listMarkers, overrideGrid, overridesForSite, saveMarkers } from "./marker-overrides.js";
 import { serviceRoute } from "./service-route.js";
+import { railMiles } from "./service-miles.js";
 import { serveDrawing } from "./drawings-route.js";
 import { drawingsForTrain } from "./drawings-index.js";
 import {
@@ -1020,6 +1021,32 @@ async function computeServiceDetail(ymd, rid, atRaw, hop = 0) {
     calls = settleUnreportedPasses(calls);
     calls = dropPassesOffTheLeg(calls, segmentCoords);
     calls = assignTrackMiles(calls, track, catalog);
+  }
+  // The miles are the length of the line RSRailRouter draws through the service. Where no line can be drawn, the
+  // miles already on the calls stay.
+  try {
+    const grid = tiplocCoords(catalog, calls.map((c) => c.tiploc));
+    const locate = (call) => {
+      const at = grid.get(String(call.tiploc || "").toUpperCase());
+      const wgs = at ? osgbToWgs84(at.e, at.n) : null;
+      return wgs ? { lat: wgs.lat, lng: wgs.lon } : null;
+    };
+    const miles = await railMiles(
+      calls.map((c) => ({
+        tiploc: c.tiploc,
+        crs: c.crs,
+        name: stationName(c.crs, c.tiploc),
+        pass: isWorkingPass(c),
+        platform: platformText(c.platform),
+        path: c.path,
+        line: c.line,
+      })),
+      locate,
+      { toc: svc.toc },
+    );
+    if (miles) calls = calls.map((c, i) => ({ ...c, leg_m: miles[i].leg_m, cum_m: miles[i].cum_m }));
+  } catch (error) {
+    console.warn("service miles", error instanceof Error ? error.message : error);
   }
   const units = Array.isArray(consist?.allocations)
     ? [...new Set(consist.allocations.flatMap((a) => (a.resourceGroups || []).map((g) => g.unitId).filter(Boolean)))]

@@ -37,3 +37,38 @@ export function withLilleEuropeVia(vias) {
   const lille = { ...LILLE_LINE, loose: { ...LILLE_LINE }, call: false, index: -1, gate: true };
   return [...vias.slice(0, beyond), lille, ...vias.slice(beyond)];
 }
+
+/**
+ * Stations beyond the Channel Tunnel. The UK TIPLOC file has no usable position for them: Paris Nord, Brussels Midi
+ * and Marne-la-Vallée sit at a placeholder in Folkestone, and Lille, Rotterdam and Amsterdam are missing.
+ */
+const CONTINENTAL = [
+  { tiplocs: ["PARISND"], crs: ["PBN"], names: ["PARIS NORD", "PARIS GARE DU NORD", "PARIS NORD RAIL STATION"], lat: 48.8805227, lng: 2.3547846 },
+  { tiplocs: ["LILLE"], crs: ["LIU"], names: ["LILLE EUROPE", "LILLE NORD EUROPE"], lat: LILLE_EUROPE.lat, lng: LILLE_EUROPE.lng },
+  { tiplocs: ["BRUXMID"], crs: ["BXS"], names: ["BRUXELLES MIDI", "BRUSSELS MIDI", "BRUSSELS MIDI ZUID", "BRUXELLES MIDI ZUID"], lat: 50.8359803, lng: 4.3361404 },
+  { tiplocs: ["ROTTCS"], crs: ["ROT"], names: ["ROTTERDAM CS", "ROTTERDAM CENTRAAL", "ROTTERDAM CENTRAL"], lat: 51.9250583, lng: 4.4692308 },
+  { tiplocs: ["AMSTDAM"], crs: ["AMS"], names: ["AMSTERDAM CS", "AMSTERDAM CENTRAAL", "AMSTERDAM CENTRAL"], lat: 52.3791235, lng: 4.9007656 },
+  { tiplocs: ["MARNELV"], crs: ["MCK"], names: ["MARNE LA VALLEE", "MARNE LA VALLEE CHESSY"], lat: 48.8697031, lng: 2.7826439 },
+];
+
+const normName = (value) =>
+  String(value || "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, " ")
+    .trim();
+
+/** The position of a continental station, from its TIPLOC, CRS or name, or null for anywhere else. */
+export function continentalCoordinate({ tiploc, crs, name } = {}) {
+  let tip = String(tiploc || "").trim().toUpperCase();
+  if (tip.startsWith("9100") && tip.length > 4) tip = tip.slice(4);
+  const code = String(crs || "").trim().toUpperCase();
+  const label = normName(name);
+  for (const place of CONTINENTAL) {
+    if ((tip && place.tiplocs.includes(tip)) || (code && place.crs.includes(code)) || (label && place.names.includes(label))) {
+      return { lat: place.lat, lng: place.lng };
+    }
+  }
+  return null;
+}
