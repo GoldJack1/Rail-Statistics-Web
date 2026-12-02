@@ -357,6 +357,13 @@ function eventTimes(node, kind) {
   };
 }
 
+/** A Darwin reason code from JSON: a plain "538", a number, or an element with attributes whose text is under "". */
+function reasonCodeOf(value) {
+  const raw = value && typeof value === "object" ? (value[""] ?? value.$ ?? value.value ?? value._ ?? value["#text"]) : value;
+  const code = String(raw ?? "").trim();
+  return /^\d{1,4}$/.test(code) ? code : null;
+}
+
 export function parseDarwinPportJson(obj) {
   if (!obj || typeof obj !== "object") return null;
   const flat = flatten(obj);
@@ -391,6 +398,8 @@ export function parseDarwinPportJson(obj) {
   const toc = extra.toc || normalizeToc(pick(ts, "toc"));
   const trainId = extra.trainId || pick(ts, "trainId") || null;
   const fullJourney = Boolean(getCI(ts, "OR") || getCI(ts, "DT") || getCI(ts, "schedule"));
+  // The late-running reason Darwin gives a running service sits on the TS, as "LateReason":"538".
+  const lateCode = reasonCodeOf(getCI(ts, "LateReason"));
   const buckets = [];
   const pushLoc = (item, passing) => {
     if (!item) return;
@@ -489,7 +498,7 @@ export function parseDarwinPportJson(obj) {
       service_type: "passenger",
       cancelled: 0,
       cancel_reason: null,
-      delay_reason: null,
+      delay_reason: lateCode,
       is_charter: 0,
       category: null,
       headcode: /^[0-9][A-Z][0-9]{2}$/i.test(String(trainId || "")) ? String(trainId).toUpperCase() : null,
