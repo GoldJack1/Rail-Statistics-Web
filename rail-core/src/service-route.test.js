@@ -98,43 +98,43 @@ test("a platform far from its station is not used", async () => {
   assert.equal(drawn.marks["1"], undefined);
 });
 
-/** The route shunts back at a guessed call until that call is left out. */
-const shuntingRoute = (calls) => async (points) => {
-  calls.push(points);
-  if (points.length === 3) {
-    const [from, mid, to] = points;
-    const beyond = [mid[0] + 0.004, mid[1] - 0.003];
-    return [...straight([from, beyond]), ...straight([beyond, mid]).slice(1), ...straight([mid, to]).slice(1)];
-  }
-  return straight([points[0], [54.3331, -1.4413], points[1]]);
-};
-const guessedVias = () => [
-  { lat: 54.2282, lng: -1.3726, loose: { lat: 54.2282, lng: -1.3726 }, call: true },
-  { lat: P1.lat, lng: P1.lng, loose: { lat: 54.3330789, lng: -1.441275691 }, call: true, guess: true },
-  { lat: 54.5204, lng: -1.5473, loose: { lat: 54.5204, lng: -1.5473 }, call: true },
-];
+const viaAt = (lat, lng, platform) => ({
+  lat: platform ? platform[0] : lat,
+  lng: platform ? platform[1] : lng,
+  loose: { lat, lng },
+  call: true,
+});
 
-test("a guessed call that makes the route shunt back is left out", async () => {
+test("a booked platform is an exact stop and a station with none is a soft one, asked for once", async () => {
   const calls = [];
-  const drawn = await platformRailRoute(guessedVias(), shuntingRoute(calls));
-  assert.equal(calls.length, 3);
-  assert.equal(calls[2].length, 2);
+  const vias = [viaAt(53.8, -1.5), viaAt(53.85, -1.45, [53.8501, -1.4502]), viaAt(53.9, -1.4)];
+  const drawn = await platformRailRoute(vias, async (points) => {
+    calls.push(points);
+    return straight(points);
+  });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].map((p) => p[2]?.flex === true), [true, false, true]);
+  assert.deepEqual(calls[0][1], [53.8501, -1.4502]);
   assert.equal(drawn.complete, true);
 });
 
-test("a draft is the first answer", async () => {
+test("when the platforms cannot be joined, the stations alone are tried as soft stops", async () => {
   const calls = [];
-  const drawn = await platformRailRoute(guessedVias(), shuntingRoute(calls), true);
-  assert.equal(calls.length, 1);
-  assert.equal(drawn.complete, false);
+  const vias = [viaAt(53.8, -1.5), viaAt(53.85, -1.45, [53.8501, -1.4502]), viaAt(53.9, -1.4)];
+  const drawn = await platformRailRoute(vias, async (points) => {
+    calls.push(points);
+    return points.some((p) => !p[2]?.flex) ? null : straight(points);
+  });
+  assert.equal(calls.length, 2);
+  assert.ok(calls[1].every((p) => p[2]?.flex === true));
+  assert.deepEqual(calls[1][1].slice(0, 2), [53.85, -1.45]);
+  assert.ok(drawn.path);
 });
 
-test("a booked call keeps its platform when the route reverses there", async () => {
-  const calls = [];
-  const vias = guessedVias();
-  delete vias[1].guess;
-  await platformRailRoute(vias, shuntingRoute(calls));
-  assert.equal(calls.length, 1);
+test("a service whose line cannot be drawn has no path", async () => {
+  const vias = [viaAt(53.8, -1.5), viaAt(53.9, -1.4)];
+  assert.equal((await platformRailRoute(vias, async () => null)).path, null);
+  assert.equal((await platformRailRoute([viaAt(53.8, -1.5)], async () => [])).path, null);
 });
 
 test("the line is routed only through the stations the service calls at", () => {
@@ -167,27 +167,4 @@ test("a service is routed through its calls alone, in one request", async () => 
   });
   assert.ok(answer.path);
   assert.deepEqual(asked, [2]);
-});
-
-test("the checks use the quick line and only the final line is laid", async () => {
-  const via = (lat, lng, more = {}) => ({ lat, lng, loose: { lat, lng }, call: false, guess: false, ...more });
-  const vias = [via(54, -1), via(54.1, -1), via(54.2, -1)];
-  const quick = [];
-  const laid = [];
-  const result = await platformRailRoute(
-    vias,
-    async (points) => {
-      quick.push(points.length);
-      return points;
-    },
-    false,
-    async (points) => {
-      laid.push(points.length);
-      return [...points, [54.3, -1]];
-    },
-  );
-  assert.equal(laid.length, 1);
-  assert.equal(quick.length, 1);
-  assert.equal(result.path.length, 4);
-  assert.equal(result.complete, true);
 });

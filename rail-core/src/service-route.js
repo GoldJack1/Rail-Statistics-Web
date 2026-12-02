@@ -540,201 +540,21 @@ export async function requestRailRoute(points) {
   });
 }
 
-function bearing(a, b) {
-  const rad = Math.PI / 180;
-  const y = Math.sin((b[1] - a[1]) * rad) * Math.cos(b[0] * rad);
-  const x = Math.cos(a[0] * rad) * Math.sin(b[0] * rad)
-    - Math.sin(a[0] * rad) * Math.cos(b[0] * rad) * Math.cos((b[1] - a[1]) * rad);
-  return Math.atan2(y, x) / rad;
-}
-
-/** The path every `step` metres, each with its distance along. */
-function resample(path, step) {
-  const out = [{ at: 0, point: path[0] }];
-  let along = 0;
-  let next = step;
-  for (let i = 1; i < path.length; i++) {
-    const length = metresBetween(path[i - 1], path[i]);
-    while (length > 0 && next <= along + length) {
-      const t = (next - along) / length;
-      out.push({
-        at: next,
-        point: [path[i - 1][0] + (path[i][0] - path[i - 1][0]) * t, path[i - 1][1] + (path[i][1] - path[i - 1][1]) * t],
-      });
-      next += step;
-    }
-    along += length;
-  }
-  return out;
-}
-
-/** How far along the path each point is reached, in order. */
-function distanceAlong(path, points) {
-  const along = [0];
-  for (let i = 1; i < path.length; i++) along.push(along[i - 1] + metresBetween(path[i - 1], path[i]));
-  let from = 0;
-  return points.map((point) => {
-    let best = from;
-    let bestAway = Infinity;
-    for (let i = from; i < path.length; i++) {
-      const away = metresBetween(point, path[i]);
-      if (away < bestAway) {
-        bestAway = away;
-        best = i;
-      }
-    }
-    from = best;
-    return along[best];
-  });
-}
-
-const TIP_M = 100;
-const TURN_BACK_M = 1500;
-/** The longest out-and-back to a crossover: South Elmsall to Adwick Junction is 6 km each way. */
-const DETOUR_M = 15_000;
-
 /**
- * Points the route reverses at: the heading flips by more than 150 degrees.
- * A point on the wrong track sits at the tip of the out-and-back, so a flip
- * blames the point it touches. The far end of the detour is a crossover, and
- * only blames a point when no point is at the tip.
+ * The line through the stops the service calls at, the way the Test-Map page does it: a call with a booked platform is an
+ * exact stop on that platform, and one with none is a soft stop at its station, which may use any of the tracks beside
+ * it. A train may turn back at a call. The router is asked once and its line is the line.
+ *
+ * When the platforms cannot be joined, the stations alone are asked for, as soft stops. A miss is `path: null`, and
+ * the service is then drawn another way.
  */
-function turnedBackAt(path, points) {
-  const samples = resample(path, 20);
-  const flips = [];
-  for (let i = 2; i < samples.length; i++) {
-    const before = bearing(samples[i - 2].point, samples[i - 1].point);
-    const after = bearing(samples[i - 1].point, samples[i].point);
-    const turn = Math.abs(((after - before + 540) % 360) - 180);
-    if (turn > 150) flips.push(samples[i - 1]);
-  }
-  const reached = distanceAlong(path, points);
-  const nearest = (flip, within) => {
-    let best = null;
-    let bestGap = Infinity;
-    points.forEach((point, index) => {
-      const gap = Math.abs(reached[index] - flip.at);
-      if (gap > within || metresBetween(point, flip.point) > within) return;
-      if (gap < bestGap) {
-        bestGap = gap;
-        best = index;
-      }
-    });
-    return best;
-  };
-  const atTip = flips.map((flip) => nearest(flip, TIP_M));
-  const wrong = new Set();
-  flips.forEach((flip, i) => {
-    const tip = atTip[i];
-    if (tip !== null) {
-      wrong.add(tip);
-      return;
-    }
-    const crossover = flips.some((other, j) => atTip[j] !== null && Math.abs(other.at - flip.at) <= DETOUR_M);
-    if (crossover) return;
-    const near = nearest(flip, TURN_BACK_M);
-    if (near !== null) wrong.add(near);
-  });
-  return wrong;
-}
-
-const RECHECKS = 3;
-/** A station pin is on the platform or the concourse, this close to the line that serves it. */
-const CALL_ON_LINE_M = 80;
-
-function routeMissesCall(path, pin) {
-  const drawn = path.filter((point) => Number.isFinite(point[0]) && Number.isFinite(point[1]));
-  if (drawn.length < 2) return true;
-  return !resample(drawn, 20).some((sample) => metresBetween(sample.point, pin) <= CALL_ON_LINE_M);
-}
-
-/**
- * The line through the points. Where the route reverses beside a point, that
- * point alone is wrong: a platform point falls back to its station and a bare
- * station is left out, and the route is asked again. An intermediate call on
- * its booked platform stays: the reverse there is the onward working, as at
- * Leeds for Bradford. A call with no booked platform is a guess: it goes back
- * to its pin, then is left out, and stays out only when the line still runs
- * through the station. `draft` stops at the first answer.
- */
-export async function platformRailRoute(vias, route, draft = false, finish = null) {
+export async function platformRailRoute(vias, route) {
   if (vias.length < 2) return { path: null, complete: true };
-  const loosened = new Set();
-  const dropped = new Set();
-  const onTrial = new Set();
-  const tested = new Set();
-  const last = vias.length - 1;
-  const pointsNow = () => {
-    const kept = [];
-    vias.forEach((via, index) => {
-      if (dropped.has(index)) return;
-      const point = loosened.has(index) ? [via.loose.lat, via.loose.lng] : [via.lat, via.lng];
-      // A third item rides along for the rail router, see ownRailRoute: a junction's gate, or a flag for a pin that is
-      // only a station's position with no platform known, which may use either track of a pair.
-      if (via.gate) point.push({ gate: via.gate });
-      else if (loosened.has(index) || (via.lat === via.loose.lat && via.lng === via.loose.lng)) point.push({ flex: true });
-      kept.push({ index, point });
-    });
-    return kept;
-  };
-  let kept = pointsNow();
-  let path = await route(kept.map((row) => row.point));
-  let pathPoints = kept.map((row) => row.point);
-  if (draft && path) return { path, complete: false };
-  for (let round = 0; path && round < RECHECKS; round++) {
-    const wrong = turnedBackAt(path, kept.map((row) => row.point));
-    let changed = false;
-    for (const n of wrong) {
-      const index = kept[n].index;
-      const via = vias[index];
-      const onPlatform = via.lat !== via.loose.lat || via.lng !== via.loose.lng;
-      // Origin and destination stay eligible: a reverse there is the route
-      // arriving from the wrong direction.
-      if (via.call && index !== 0 && index !== last) {
-        if (via.guess && !loosened.has(index)) {
-          loosened.add(index);
-          changed = true;
-        } else if ((via.guess || !onPlatform) && !tested.has(index) && !dropped.has(index)) {
-          dropped.add(index);
-          onTrial.add(index);
-          changed = true;
-        }
-        continue;
-      }
-      if (onPlatform && !loosened.has(index)) {
-        loosened.add(index);
-        changed = true;
-      } else if (index !== 0 && index !== last && !dropped.has(index)) {
-        dropped.add(index);
-        changed = true;
-      }
-    }
-    if (!changed) break;
-    kept = pointsNow();
-    let next = await route(kept.map((row) => row.point));
-    if (!next) break;
-    // The reverse was the booked working after all: without the call the
-    // line no longer runs through the station. Put it back.
-    const bypassed = [...onTrial].filter((index) => routeMissesCall(next, [vias[index].loose.lat, vias[index].loose.lng]));
-    for (const index of onTrial) tested.add(index);
-    onTrial.clear();
-    if (bypassed.length) {
-      for (const index of bypassed) dropped.delete(index);
-      kept = pointsNow();
-      next = await route(kept.map((row) => row.point));
-      if (!next) break;
-    }
-    path = next;
-    pathPoints = kept.map((row) => row.point);
-  }
-  if (path) {
-    // The checks above use the quick line. The one that is drawn is laid on
-    // the mapped rails, once, through the points that were settled on.
-    const laid = finish ? await finish(pathPoints) : null;
-    return { path: laid && laid.length >= 2 ? laid : path, complete: true };
-  }
-  const loose = await route(vias.map((via) => [via.loose.lat, via.loose.lng]));
-  return { path: loose, complete: true };
+  const onPlatform = (via) => via.lat !== via.loose.lat || via.lng !== via.loose.lng;
+  const path = await route(vias.map((via) => (onPlatform(via) ? [via.lat, via.lng] : [via.lat, via.lng, { flex: true }])));
+  if (path) return { path, complete: true };
+  const stations = await route(vias.map((via) => [via.loose.lat, via.loose.lng, { flex: true }]));
+  return { path: stations, complete: true };
 }
 
 // --------------------------------------------------------------- drawing
@@ -879,8 +699,7 @@ async function drawService(body, stops, options, cacheKey) {
   const platformsMs = Date.now() - startedAt;
   const vias = platformRouteWaypoints(mapped, platformAt, roadsAt);
   const offLine = new Set();
-  const finish = draft || options.route ? null : (points) => requestRailRoute(points);
-  const drawn = await platformRailRoute(vias, route, draft, finish);
+  const drawn = await platformRailRoute(vias, route);
   const path = drawn.path && drawn.path.length >= 2 ? filletRailRoute(drawn.path) : null;
   const stopMarks = railStopMarks(mapped, platformAt, roadsAt, offLine);
   const marks = {};
