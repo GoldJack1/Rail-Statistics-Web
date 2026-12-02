@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyPlatformRules, passesOnTheLine, platformRailRoute, readStops, serviceRoute, unbookedCallBearings } from "./service-route.js";
+import { applyPlatformRules, platformRailRoute, platformRouteWaypoints, readStops, serviceRoute, unbookedCallBearings } from "./service-route.js";
 
 const stop = (index, lat, lng, more = {}) => ({
   index, lat, lng, tpl: `T${index}`, crs: null, calling: true, kind: "stop", cancelled: false, platform: null, path: null, line: null, ...more,
@@ -137,33 +137,37 @@ test("a booked call keeps its platform when the route reverses there", async () 
   assert.equal(calls.length, 1);
 });
 
-test("a guessed pass is kept only when the line runs on it, so it cannot pull the route onto the track beside", async () => {
-  const end = (lat, lng) => ({ lat, lng, loose: { lat, lng }, call: true, index: 0 });
-  const pass = (lat, lng, index) => ({ lat, lng, loose: { lat, lng }, call: false, guess: true, index });
-  // The line runs due north along -1.5. One degree of longitude is about 66 km here.
-  const onTheLine = pass(53.5, -1.5 - 1.5 / 66_000, 1);
-  // The track beside is about 4.5 m away. A route made to touch it would cross over and back.
-  const trackBeside = pass(53.6, -1.5 - 4.5 / 66_000, 2);
-  const vias = [end(53.4, -1.5), onTheLine, trackBeside, { ...end(53.7, -1.5), index: 3 }];
+test("the line is routed only through the stations the service calls at", () => {
+  const mapped = [
+    stop(0, 53.8, -1.5),
+    stop(1, 53.82, -1.49, { kind: "pass", calling: false }),
+    stop(2, 53.84, -1.48, { kind: "pass", calling: false, platform: "2" }),
+    stop(3, 53.86, -1.47, { kind: "junction", calling: false }),
+    stop(4, 53.9, -1.45),
+  ];
+  const vias = platformRouteWaypoints(mapped, {}, {});
+  assert.deepEqual(vias.map((via) => via.index), [0, 4]);
+});
+
+test("a service is routed through its calls alone, in one request", async () => {
+  const stops = [
+    stop(0, 53.8, -1.5),
+    stop(1, 53.82, -1.49, { kind: "pass", calling: false }),
+    stop(2, 53.86, -1.47, { kind: "junction", calling: false }),
+    stop(3, 53.9, -1.45),
+  ];
   const asked = [];
-  const { vias: kept, offLine } = await passesOnTheLine(vias, async (points) => {
-    asked.push(points);
-    return straight(points);
+  const answer = await serviceRoute({ stops }, {
+    platforms: async () => ({}),
+    rules: [],
+    route: async (points) => {
+      asked.push(points.length);
+      return straight(points);
+    },
   });
-  assert.ok(asked.some((points) => points.length === 2));
-  assert.deepEqual(kept.map((via) => via.index), [0, 1, 3]);
-  assert.deepEqual([...offLine], [2]);
+  assert.ok(answer.path);
+  assert.deepEqual(asked, [2]);
 });
-
-test("a service with no guessed pass is not routed twice", async () => {
-  const calls = [];
-  await passesOnTheLine(guessedVias(), async (points) => {
-    calls.push(points);
-    return straight(points);
-  });
-  assert.equal(calls.length, 0);
-});
-
 
 test("the checks use the quick line and only the final line is laid", async () => {
   const via = (lat, lng, more = {}) => ({ lat, lng, loose: { lat, lng }, call: false, guess: false, ...more });
