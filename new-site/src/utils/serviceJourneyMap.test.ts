@@ -105,7 +105,7 @@ describe('serviceJourneyMap', () => {
     expect(mapped.map((p) => p.tpl)).toEqual(['LEEDS', 'YORK'])
   })
 
-  it('routes through a station pass that is still ahead and leaves the junction as a marker', () => {
+  it('routes through the calls only, leaving a pass and a junction as markers', () => {
     const mapped = journeyMapStops(
       [
         stop('LVRPLSH', 'Liverpool Lime Street', 'OR', { lat: 53.407, lng: -2.976 }),
@@ -119,7 +119,6 @@ describe('serviceJourneyMap', () => {
     expect(mapped.find((point) => point.tpl === 'TRFDPEJ')?.kind).toBe('junction')
     expect(mappedRouteWaypoints(mapped)).toEqual([
       [53.407, -2.976],
-      [53.448, -2.353],
       [53.474, -2.242],
     ])
   })
@@ -285,7 +284,7 @@ describe('serviceJourneyMap', () => {
     ])
   })
 
-  it('routes a pass along its platform and skips a platform back behind the train', () => {
+  it('leaves a pass off the route, and stands a call on its platform', () => {
     const mapped = journeyMapStops(
       [
         stop('MNCROXR', 'Manchester Oxford Road', 'IP', { lat: 53.474, lng: -2.243 }),
@@ -305,9 +304,9 @@ describe('serviceJourneyMap', () => {
       ],
       [],
     )
+    // Stockport is only passed in the first listing, so the line goes straight from Oxford Road to Sheffield.
     expect(mappedRouteWaypoints(mapped, { 1: { lat: 53.40584, lng: -2.1627 } })).toEqual([
       [53.474, -2.243],
-      [53.40584, -2.1627],
       [53.378, -1.462],
     ])
     expect(mappedRouteWaypoints(ordered, { 2: { lat: 53.47, lng: -2.24 } })).toEqual([
@@ -470,7 +469,8 @@ describe('serviceJourneyMap', () => {
       ],
       [],
     )
-    expect(mappedRouteWaypoints(mapped).map((point) => Number(point[0].toFixed(3)))).toEqual([56.034, 55.946, 55.952])
+    // Haymarket is only passed, so the line runs from Inverkeithing to Edinburgh and the router finds the way over the Forth.
+    expect(mappedRouteWaypoints(mapped).map((point) => Number(point[0].toFixed(3)))).toEqual([56.034, 55.952])
   })
 
   it('sends the sleeper through Edinburgh even though that dwell has no public time', () => {
@@ -631,7 +631,6 @@ describe('serviceJourneyMap', () => {
     })
     expect(mappedRouteWaypoints(mapped)).toEqual([
       [51.53253, -0.1269],
-      [51.50631, 0.2075],
       [48.8805227, 2.3547846],
     ])
     expect(tiplocsNeedingCoordinates([

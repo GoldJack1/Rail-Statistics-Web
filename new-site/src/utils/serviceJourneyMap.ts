@@ -198,9 +198,9 @@ function pushDistinct(points: LatLngTuple[], lat: number, lng: number) {
 }
 
 /**
- * Route between stations. Calling stops and passing stations are vias when
- * they still lie ahead. Junction markers are not vias: sending one pulls the
- * line off the through road onto the junction pin. A booked platform moves
+ * Route between stations. Only the stops the service calls at are vias: the router finds its own way along the track
+ * between them, so passing stations and junctions are left out. (A service with fewer than two calls has nothing to
+ * join, so its passing stations are used.) A booked platform moves
  * that via onto the rail beside the platform. One point per place: a bay
  * starts at the buffer, and a call stands on the stopping mark. A second
  * point on the same platform makes the line reverse.
@@ -209,7 +209,8 @@ export function mappedRouteWaypoints(
   mapped: JourneyMapStop[],
   platformAt?: Readonly<Record<string, RoutePlatform>>,
 ): LatLngTuple[] {
-  const chosen = chosenRouteStops(mapped, platformAt).filter((stop) => stop.kind !== 'junction')
+  const placed = chosenRouteStops(mapped, platformAt).filter((stop) => stop.kind !== 'junction')
+  const chosen = placed.filter((stop) => stop.calling).length >= 2 ? placed.filter((stop) => stop.calling) : placed
   const placeAt = (stop: JourneyMapStop): MapPoint =>
     platformAt?.[String(stop.index)] ?? { lat: stop.lat, lng: stop.lng }
 
