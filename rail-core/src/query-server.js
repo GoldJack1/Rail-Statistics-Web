@@ -23,6 +23,8 @@ import { consistDocument, consistFromOrigin, endOfDayMilesForUnit, lookupConsist
 import { importedRailLines } from "./rail-lines.js";
 import { journeyRouteReady, journeyRouteRevision, routePassengerJourney } from "./journey-route.js";
 import { warmRailRouter } from "./rail-router.js";
+import { rsRailRoute, rsRailRouterStatus } from "./rs-rail-router/rs-rail-route.js";
+import { isJunctionName, JUNCTION_NAME_SQL } from "./junction-names.js";
 import { listTracks, networkJson, saveTracks, trackOverridesStamp } from "./track-overrides.js";
 import { platformCoords } from "./quai-platforms.js";
 import { readPlatformRules, savePlatformFixes } from "./platform-rules.js";
@@ -345,6 +347,7 @@ function locationIsStation(row) {
 function locationKindClause(kind) {
   if (kind === "station") return ` AND crs IS NOT NULL AND length(trim(crs)) = 3`;
   if (kind === "other") return ` AND (crs IS NULL OR trim(crs) = '')`;
+  if (kind === "junction") return ` AND (crs IS NULL OR trim(crs) = '') AND ${JUNCTION_NAME_SQL}`;
   return "";
 }
 
@@ -365,7 +368,7 @@ function addLocationHit(seen, row) {
 function searchLocations(query, kind = "") {
   const raw = String(query || "").trim();
   if (!raw) return [];
-  const scope = kind === "station" || kind === "other" ? kind : "";
+  const scope = kind === "station" || kind === "other" || kind === "junction" ? kind : "";
   const crsSql = locationKindClause(scope);
   const compact = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
   const nameNeedle = raw.toUpperCase().replace(/[%_]/g, "").trim();
@@ -403,6 +406,7 @@ function searchLocations(query, kind = "") {
   const hits = [...seen.values()].filter((hit) => {
     if (scope === "station") return locationIsStation(hit);
     if (scope === "other") return !locationIsStation(hit);
+    if (scope === "junction") return !locationIsStation(hit) && isJunctionName(hit.name);
     return true;
   });
   const present = new Set(hits.map((hit) => hit.crs));
@@ -1461,6 +1465,16 @@ const server = createServer(async (req, res) => {
       json(res, 200, { trainId, date: ymd, events });
       return;
     }
+    if (url.pathname === "/api/rs-rail-route" && req.method === "POST") {
+      // RSRailRouter, built from OpenStreetMap rail (src/rs-rail-router). It is independent of the router below.
+      const out = rsRailRoute(await readJson(req));
+      json(res, out.status, out.body, { "cache-control": "no-store" });
+      return;
+    }
+    if (url.pathname === "/api/rs-rail-route/status" && req.method === "GET") {
+      json(res, 200, rsRailRouterStatus(), { "cache-control": "no-store" });
+      return;
+    }
     if (url.pathname === "/api/journey-route" && req.method === "POST") {
       const points = journeyPoints(await readJson(req));
       if (!points) {
@@ -1499,6 +1513,7 @@ const server = createServer(async (req, res) => {
         json(res, 400, { error: saved.error }, { "cache-control": "no-store" });
         return;
       }
+      void warmRailRouter();
       json(res, 200, saved, { "cache-control": "no-store" });
       return;
     }
@@ -1533,7 +1548,6 @@ const server = createServer(async (req, res) => {
         json(res, 400, { error: saved.error }, { "cache-control": "no-store" });
         return;
       }
-      void warmRailRouter();
       json(res, 200, saved, { "cache-control": "no-store" });
       return;
     }
