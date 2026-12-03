@@ -147,16 +147,14 @@ export function delayedLateSuffix(minutes: number, compact: boolean): string {
 }
 
 export function delayedBoardStatusLabel(row: DepartureRow, pastTimes: boolean): string {
-  const reason = (row.delayReason?.reason || '').replace(/\s+/g, ' ').trim()
   const time = liveClock(row)
   if (pastTimes) {
     const isArrivalEvent = row.movement === 'arrival' || row.liveKind === 'actual-arr' || row.liveKind === 'est-arr'
     const verb = row.isPassing ? 'Passed' : isArrivalEvent ? 'Arrived' : 'Departed'
     const event = time ? `${verb} at ${time}` : verb
-    return reason ? `Was Delayed\u00a0|\u00a0${event} · ${reason}` : `Was Delayed\u00a0|\u00a0${event}`
+    return `Was Delayed\u00a0|\u00a0${event}`
   }
-  const detail = [reason, time ? `Expected at ${time}` : ''].filter(Boolean).join(' · ')
-  return detail ? `Delayed\u00a0|\u00a0${detail}` : 'Delayed'
+  return time ? `Delayed\u00a0|\u00a0Expected at ${time}` : 'Delayed'
 }
 
 function punctualityTone(delayMinutes: number | null, fallback: CallingPatternTone = 'delay-1'): CallingPatternTone {

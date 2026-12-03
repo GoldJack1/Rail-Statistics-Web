@@ -327,6 +327,19 @@ test("a live report is placed against live times, not an earlier booked time", (
   );
 });
 
+test("a row with no clock stays beside the row it followed, not at the end", () => {
+  const rows = [
+    { tiploc: "A", wtd: "10:00" },
+    { tiploc: "NOCLOCK" },
+    { tiploc: "B", wta: "10:10" },
+    { tiploc: "C", wta: "10:20" },
+  ];
+  assert.deepEqual(
+    sortCallsByWttTime(rows).map((row) => row.tiploc),
+    ["A", "NOCLOCK", "B", "C"],
+  );
+});
+
 test("a booked pass nobody reported keeps the lateness of the call before it", () => {
   const rows = [
     { tiploc: "START", wtd: "08:00", atd: "08:40" },

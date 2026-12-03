@@ -160,10 +160,7 @@ export function sortStopsByWttTime<T extends WttTimed>(stops: T[]): T[] {
   floating.sort((a, b) => (liveRank(liveStopSeconds(a.stop)) ?? 1e15) - (liveRank(liveStopSeconds(b.stop)) ?? 1e15) || a.index - b.index)
   for (const item of floating) {
     const at = liveRank(liveStopSeconds(item.stop))
-    if (at == null) {
-      ordered.push(item.stop)
-      continue
-    }
+    if (at == null) continue
     let index = ordered.length
     // A booked call nobody reported keeps the lateness of the call before it, so a late train is not read as
     // passing it early.
@@ -189,6 +186,20 @@ export function sortStopsByWttTime<T extends WttTimed>(stops: T[]): T[] {
       }
     }
     ordered.splice(index, 0, item.stop)
+  }
+  // A row with no clock at all, such as a station added between two calls, stays beside the row it followed.
+  const unclocked = floating
+    .filter((entry) => liveRank(liveStopSeconds(entry.stop)) == null)
+    .sort((a, b) => a.index - b.index)
+  for (const item of unclocked) {
+    let at = -1
+    for (let k = item.index - 1; k >= 0 && at === -1; k--) at = ordered.indexOf(list[k])
+    if (at !== -1) ordered.splice(at + 1, 0, item.stop)
+    else {
+      let next = -1
+      for (let k = item.index + 1; k < list.length && next === -1; k++) next = ordered.indexOf(list[k])
+      ordered.splice(next === -1 ? ordered.length : next, 0, item.stop)
+    }
   }
   return ordered
 }

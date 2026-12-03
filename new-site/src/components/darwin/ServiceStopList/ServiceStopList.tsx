@@ -200,7 +200,6 @@ export function buildStopStatus(
       time: '',
       delay: '',
       tone: deltaMinutes != null && deltaMinutes >= 1 ? delayMinutesTone(deltaMinutes) : 'delay-16',
-      note: reason || undefined,
       eta: liveExact || null,
     }
   }

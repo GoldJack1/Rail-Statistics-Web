@@ -1342,8 +1342,13 @@ export function dropPassesOffTheLeg(calls, coords, slack = CHORD_EXTRA_M) {
       if (!here) return true;
       // A station is judged against the calls the train really made or was seen at, so a run of booked stations a
       // diverted train never reached cannot vouch for one another.
-      const anchored = passenger(call) || !Number(call?.is_passing);
-      const usable = (row) => !anchored || Boolean(row?.atp || row?.atd || row?.ata);
+      // A describer or inferred row is judged against what the railway itself reported only, since a run of rows from
+      // another train, like a Raynes Park to Hook run filed under a train at Salisbury, agree with each other.
+      const byDescriber = ["td", "inferred"].includes(String(call?.actual_source || ""));
+      const railwayReported = (row) =>
+        Boolean(row?.atp || row?.atd || row?.ata) && !["td", "inferred"].includes(String(row?.actual_source || ""));
+      const anchored = byDescriber || passenger(call) || !Number(call?.is_passing);
+      const usable = (row) => !anchored || (byDescriber ? railwayReported(row) : Boolean(row?.atp || row?.atd || row?.ata));
       let prev = null;
       for (let i = index - 1; i >= 0; i -= 1) {
         const found = usable(rows[i]) ? place(rows[i]) : null;
@@ -1363,7 +1368,7 @@ export function dropPassesOffTheLeg(calls, coords, slack = CHORD_EXTRA_M) {
       if (!prev || !next) return true;
       const direct = Math.hypot(prev.e - next.e, prev.n - next.n);
       const via = Math.hypot(prev.e - here.e, prev.n - here.n) + Math.hypot(here.e - next.e, here.n - next.n);
-      return via - direct <= room;
+      return via - direct <= (byDescriber ? Math.max(room, PASSENGER_OFF_LEG_M, direct * 0.3) : room);
     })
     .map((call, seq) => ({ ...call, seq }));
 }

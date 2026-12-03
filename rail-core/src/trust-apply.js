@@ -301,8 +301,66 @@ function applyReinstate(db, rid) {
   return true;
 }
 
+/**
+ * A change of origin says the train now starts at a later stop: every call before it that was not reached is cancelled.
+ * The train still runs from the new origin, so the service is part cancelled, not cancelled.
+ * A service can hold the same stop twice (the working timetable and the public one, in separate rows), so "before" is
+ * judged by the booked clock as well as the row order. A time that wraps past midnight is taken as later.
+ */
+function markCallsCancelledBefore(db, rid, loc) {
+  const calls = db
+    .prepare(`SELECT seq, tiploc, crs, wta, wtd, wtp, sta, std, ata, atd, atp FROM calls WHERE rid = ? ORDER BY seq`)
+    .all(rid);
+  const tiploc = String(loc.tiploc).toUpperCase();
+  const crs = String(loc.crs || "").toUpperCase();
+  const isOrigin = (call) =>
+    String(call.tiploc).toUpperCase() === tiploc || (crs && String(call.crs || "").toUpperCase() === crs);
+  const booked = (call) => {
+    for (const value of [call.wtd, call.wtp, call.wta, call.std, call.sta]) {
+      const minutes = clockMinutes(value);
+      if (minutes != null) return minutes;
+    }
+    return null;
+  };
+  const first = calls.map(booked).find((minutes) => minutes != null);
+  const unwrap = (minutes) => (minutes != null && first != null && minutes < first - 360 ? minutes + 1440 : minutes);
+  const origin = calls.find(isOrigin);
+  if (!origin) return;
+  const originAt = unwrap(booked(origin));
+  const originSeq = origin.seq;
+  for (const call of calls) {
+    if (callWasReached(call) || isOrigin(call)) continue;
+    const at = unwrap(booked(call));
+    const before = at != null && originAt != null ? at < originAt : call.seq < originSeq;
+    if (before) db.prepare(`UPDATE calls SET cancelled = 1 WHERE rid = ? AND seq = ?`).run(rid, call.seq);
+  }
+}
+
+/** The latest change of origin for each train is applied again: later schedule rows, or a reinstate, can bring calls back. */
+function reapplyChangesOfOrigin(db, dataDir) {
+  const events = db
+    .prepare(`SELECT train_id, json, received_at FROM trust_events WHERE event_type = '0006' ORDER BY received_at`)
+    .all();
+  const latest = new Map();
+  for (const event of events) if (event.train_id) latest.set(event.train_id, event);
+  for (const event of latest.values()) {
+    let body = null;
+    try {
+      body = event.json ? JSON.parse(event.json)?.body || {} : {};
+    } catch {
+      continue;
+    }
+    const loc = corpusByStanox(dataDir, body.loc_stanox);
+    if (!loc?.tiploc) continue;
+    const mapped = db.prepare(`SELECT uid FROM trust_trains WHERE train_id = ?`).get(event.train_id);
+    const rid = resolveRid(db, { ...body, train_id: event.train_id, uid: body.train_uid || body.uid || mapped?.uid || null }, loc.tiploc);
+    if (rid) markCallsCancelledBefore(db, rid, loc);
+  }
+}
+
 function applyChangeOfOrigin(db, rid, loc) {
   if (!rid || !loc?.tiploc) return false;
+  markCallsCancelledBefore(db, rid, loc);
   db.prepare(
     `UPDATE services SET
       origin_crs = COALESCE(?, origin_crs),
@@ -434,6 +492,7 @@ function reinstateIfReactivated(db, dataDir, uid, activeTrainId) {
 }
 
 export function healTrustCancellations(db, dataDir) {
+  reapplyChangesOfOrigin(db, dataDir);
   const events = db
     .prepare(
       `SELECT train_id, event_type, json, received_at FROM trust_events
@@ -550,7 +609,7 @@ export function applyTrustFrame(dataDir, message, ymd = operatingDayYmd(), opts 
       overlayMovement(db, body, rid, loc);
     }
   });
-  if (type === "0002" || type === "0005") maybeHealTrustCancellations(dataDir, ymd);
+  if (type === "0002" || type === "0005" || type === "0006" || type === "0003") maybeHealTrustCancellations(dataDir, ymd);
   if (type === "0001" || type === "0002" || type === "0003" || type === "0005" || type === "0006" || type === "0007") {
     return true;
   }

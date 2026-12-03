@@ -34,12 +34,12 @@ const lengthOf = (points) => {
 };
 
 /** The request for the points: soft where the exact track is not known, and no turning back at a gate. */
-export function requestFor(points, { relaxed = false, soften = null } = {}) {
+export function requestFor(points, { relaxed = false, soften = null, profile = "train" } = {}) {
   return {
     points: points.map((p) => [p[0], p[1]]),
     modes: points.map((p, i) => (relaxed || soften?.has(i) || p[2]?.flex || p[2]?.gate ? "soft" : "hard")),
     reverse: points.map((p) => !p[2]?.gate && !p[2]?.pass),
-    profile: "train",
+    profile,
   };
 }
 
@@ -68,9 +68,9 @@ const LEG_SLACK_M = 1500;
  * from the wrong side, and the line then runs on for tens of kilometres and back. Each leg is compared with the
  * same leg on soft stops, and the stops at the ends of one that is much longer are asked for soft instead.
  */
-function stopsToSoften(router, list, routed) {
+function stopsToSoften(router, list, routed, profile) {
   if (!routed.legM || routed.legM.length === 0) return null;
-  const soft = router.route(requestFor(list, { relaxed: true }));
+  const soft = router.route(requestFor(list, { relaxed: true, profile }));
   if (soft.error || !soft.legM) return null;
   const soften = new Set();
   routed.legM.forEach((metres, leg) => {
@@ -83,15 +83,15 @@ function stopsToSoften(router, list, routed) {
 }
 
 /** `{ path, leftOut }` for the points, or `{ error }`. */
-function drawn(router, points, relaxed) {
+function drawn(router, points, relaxed, profile) {
   let list = points;
   let leftOut = 0;
   for (let tries = 0; tries < MAX_TRIES; tries++) {
-    let routed = router.route(requestFor(list, { relaxed }));
+    let routed = router.route(requestFor(list, { relaxed, profile }));
     if (!routed.error && !relaxed) {
-      const soften = stopsToSoften(router, list, routed);
+      const soften = stopsToSoften(router, list, routed, profile);
       if (soften) {
-        const again = router.route(requestFor(list, { soften }));
+        const again = router.route(requestFor(list, { soften, profile }));
         if (!again.error && again.distanceM < routed.distanceM) {
           console.log(`rs rail route: ${soften.size} stops asked for soft, ${Math.round(routed.distanceM)} m became ${Math.round(again.distanceM)} m`);
           routed = again;
@@ -120,11 +120,20 @@ export async function rsRailPath(points) {
  */
 export function lineThrough(router, points) {
   if (!router || !Array.isArray(points) || points.length < 2) return null;
-  return attempt(router, points, false) ?? (points.some((p) => !p[2]?.flex && !p[2]?.gate) ? attempt(router, points, true) : null);
+  const exact = points.some((p) => !p[2]?.flex && !p[2]?.gate);
+  const onRail = attempt(router, points, false, "train") ?? (exact ? attempt(router, points, true, "train") : null);
+  if (onRail) return onRail;
+  // Metros, light railways and trams are not railway in OpenStreetMap. A service that has no line on the railway is
+  // tried on all the track there is, so the Tyne and Wear Metro or the Docklands Light Railway is still drawn.
+  for (const profile of ["metro", "all"]) {
+    const found = attempt(router, points, false, profile) ?? (exact ? attempt(router, points, true, profile) : null);
+    if (found) return found;
+  }
+  return null;
 }
 
-function attempt(router, points, relaxed) {
-  const result = drawn(router, points, relaxed);
+function attempt(router, points, relaxed, profile = "train") {
+  const result = drawn(router, points, relaxed, profile);
   if (result.error) {
     console.log(`rs rail route: no line${relaxed ? " (soft)" : ""}, ${result.error}`);
     return null;

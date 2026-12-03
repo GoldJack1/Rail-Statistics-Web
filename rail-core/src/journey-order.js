@@ -447,10 +447,7 @@ export function sortCallsByWttTime(rows) {
   floating.sort((a, b) => (rank(liveSeconds(a.row)) ?? 1e15) - (rank(liveSeconds(b.row)) ?? 1e15) || a.index - b.index);
   for (const item of floating) {
     const at = rank(liveSeconds(item.row));
-    if (at == null) {
-      ordered.push(item.row);
-      continue;
-    }
+    if (at == null) continue;
     let index = ordered.length;
     const refs = placeRanks(ordered);
     for (let i = 0; i < ordered.length; i++) {
@@ -462,6 +459,17 @@ export function sortCallsByWttTime(rows) {
       }
     }
     ordered.splice(index, 0, item.row);
+  }
+  // A row with no clock at all, such as a station added between two calls, stays beside the row it followed.
+  for (const item of floating.filter((entry) => rank(liveSeconds(entry.row)) == null).sort((a, b) => a.index - b.index)) {
+    let at = -1;
+    for (let k = item.index - 1; k >= 0 && at === -1; k--) at = ordered.indexOf(list[k]);
+    if (at !== -1) ordered.splice(at + 1, 0, item.row);
+    else {
+      let next = -1;
+      for (let k = item.index + 1; k < list.length && next === -1; k++) next = ordered.indexOf(list[k]);
+      ordered.splice(next === -1 ? ordered.length : next, 0, item.row);
+    }
   }
   return ordered;
 }

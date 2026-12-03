@@ -21,7 +21,7 @@ import { withLilleEuropeVia } from "./eurostar.js";
 import { rsRailPath, rsRailRouterStamp } from "./rs-rail-router/path.js";
 
 /** Bumps every cache when the rail line is laid differently. */
-export const RAIL_ROUTE_REV = "31";
+export const RAIL_ROUTE_REV = "32";
 const ROUTE_CACHE_MS = 30 * 60 * 1000;
 const MAX_STOPS = 400;
 /** A platform further than this from its station pin belongs to another station. */
@@ -454,9 +454,12 @@ export function platformRouteWaypoints(mapped, platformAt, roadsAt) {
     const at = running.findIndex((other) => other.index === stop.index);
     const before = running[at - 1];
     const after = running[at + 1];
-    if (before && !before.calling && haversineM(before, stop) <= PASS_NEIGHBOUR_M) push(asGate(before));
+    // A neighbour that is itself routed through, as a call or on its own pass platform, is not also a gate: the line
+    // would run on to it and back to take the gate before it.
+    const routed = (other) => other.calling || (other.kind === "pass" && Boolean(other.platform) && Boolean(platformAt?.[String(other.index)]));
+    if (before && !routed(before) && haversineM(before, stop) <= PASS_NEIGHBOUR_M) push(asGate(before));
     push({ ...via, pass: true });
-    if (after && !after.calling && haversineM(after, stop) <= PASS_NEIGHBOUR_M) push(asGate(after));
+    if (after && !routed(after) && haversineM(after, stop) <= PASS_NEIGHBOUR_M) push(asGate(after));
   }
   return vias;
 }
@@ -777,7 +780,7 @@ async function drawService(body, stops, options, cacheKey) {
   const offLine = new Set();
   const drawn = await platformRailRoute(vias, route);
   const path = drawn.path && drawn.path.length >= 2 ? filletRailRoute(drawn.path) : null;
-  const cancelledPaths = path ? await cancelledRunLines(mapped, platformAt, roadsAt, route) : [];
+  const cancelledPaths = await cancelledRunLines(mapped, platformAt, roadsAt, route);
   const stopMarks = railStopMarks(mapped, platformAt, roadsAt, offLine);
   const marks = {};
   for (const [id, at] of Object.entries(stopMarks)) marks[id] = [at.lat, at.lng];

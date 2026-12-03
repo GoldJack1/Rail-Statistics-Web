@@ -175,3 +175,45 @@ test("a first activation, or the same train activated twice, is not a reinstatem
   activate(dir, OLD_TRAIN);
   assert.equal(read(dir).fields.cancelled, true, "the cancelled train sent again does not undo its cancel");
 });
+
+test("a change of origin cancels the calls before the new origin that never ran, and leaves the service part cancelled", () => {
+  const dir = setup();
+  const db = openDayDb(dir, DAY);
+  db.prepare(`UPDATE calls SET atd = NULL WHERE rid = ? AND tiploc = 'SHEFFLD'`).run(RID);
+  db.close();
+  activate(dir, OLD_TRAIN);
+  send(dir, "0006", { train_id: OLD_TRAIN, toc_id: "24", loc_stanox: "25316", reason_code: "OC" });
+  const after = read(dir);
+  assert.equal(after.stops[0].cancelledAtStop, true, "the stop before the new origin is cancelled");
+  assert.equal(after.stops[1].cancelledAtStop, false, "the new origin runs");
+  assert.equal(after.stops[2].cancelledAtStop, false);
+  assert.equal(after.fields.cancelled, false);
+  assert.equal(after.fields.partiallyCancelled, true);
+});
+
+test("a change of origin leaves a call the train did reach", () => {
+  const dir = setup();
+  activate(dir, OLD_TRAIN);
+  send(dir, "0006", { train_id: OLD_TRAIN, toc_id: "24", loc_stanox: "25316", reason_code: "OC" });
+  assert.equal(read(dir).stops[0].cancelledAtStop, false, "Sheffield already has a departure");
+});
+
+test("a change of origin also cancels a duplicate row for an earlier stop, and a heal applies it to rows that arrive later", () => {
+  const dir = setup();
+  const db = openDayDb(dir, DAY);
+  db.prepare(`UPDATE calls SET atd = NULL WHERE rid = ? AND tiploc = 'SHEFFLD'`).run(RID);
+  db.close();
+  activate(dir, OLD_TRAIN);
+  send(dir, "0006", { train_id: OLD_TRAIN, toc_id: "24", loc_stanox: "25316", reason_code: "OC" });
+  // A later schedule write adds a second row for Sheffield, far down the sequence.
+  const later = openDayDb(dir, DAY);
+  later
+    .prepare(`INSERT INTO calls (rid, tiploc, crs, seq, is_passing, cancelled, std, wtd, live_kind, updated_at) VALUES (?, 'SHEFFLD', 'SHF', 9, 0, 0, '20:02', '20:02', 'working', 1)`)
+    .run(RID);
+  later.close();
+  heal(dir);
+  const check = openDayDb(dir, DAY);
+  const rows = check.prepare(`SELECT seq, cancelled FROM calls WHERE rid = ? AND tiploc = 'SHEFFLD' ORDER BY seq`).all(RID);
+  check.close();
+  assert.deepEqual(rows.map((r) => Number(r.cancelled)), [1, 1]);
+});
