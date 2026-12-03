@@ -378,6 +378,24 @@ function liveSeconds(call) {
 }
 
 /**
+ * A train describer, TRUST or inferred step is stored with its actual clock in the working-pass column. That clock is when the
+ * train went by, not a booked time, so it is placed like any other report and not against the timetable.
+ */
+function reportAwareBooked(call) {
+  const source = String(call?.actual_source || "");
+  if (
+    (source === "td" || source === "trust" || source === "inferred") &&
+    !call.wta &&
+    !call.wtd &&
+    call.atp &&
+    String(call.wtp || "").slice(0, 5) === String(call.atp).slice(0, 5)
+  ) {
+    return null;
+  }
+  return timetableSeconds(call);
+}
+
+/**
  * Calling order is the working timetable. The same second keeps schedule order.
  * A report with no booked time is placed by its live clock against the live
  * clocks around it, so a late actual is not compared with the next station's
@@ -388,20 +406,20 @@ export function sortCallsByWttTime(rows) {
   const booked = [];
   const floating = [];
   list.forEach((row, index) => {
-    if (timetableSeconds(row) != null) booked.push({ row, index });
+    if (reportAwareBooked(row) != null) booked.push({ row, index });
     else floating.push({ row, index });
   });
   const clocks = [];
   for (const row of list) {
-    const seconds = timetableSeconds(row);
+    const seconds = reportAwareBooked(row);
     if (seconds != null) clocks.push(seconds);
   }
   const start = journeyStartSeconds(clocks);
   const rank = (seconds) => (seconds == null ? null : offsetFromStart(seconds, start));
   const ordered = booked
     .sort((a, b) => {
-      const left = rank(timetableSeconds(a.row));
-      const right = rank(timetableSeconds(b.row));
+      const left = rank(reportAwareBooked(a.row));
+      const right = rank(reportAwareBooked(b.row));
       if (left == null && right == null) return a.index - b.index;
       if (left == null) return 1;
       if (right == null) return -1;
@@ -411,14 +429,20 @@ export function sortCallsByWttTime(rows) {
     .map((item) => item.row);
   // A booked call sits at its booked time moved by how early or late it ran, so a train that left a minute early
   // does not wrap round to the end of the day when its live clock is read against the journey start.
-  const placeRank = (row) => {
-    const booked = timetableSeconds(row);
-    const live = liveSeconds(row);
-    if (booked == null) return rank(live);
-    if (live == null) return rank(booked);
-    let delta = (normaliseSeconds(live) - normaliseSeconds(booked) + DAY_SECONDS) % DAY_SECONDS;
-    if (delta > DAY_SECONDS / 2) delta -= DAY_SECONDS;
-    return rank(booked) + delta;
+  // A booked call with no live time of its own (a pass nobody reported) keeps the lateness of the call before it,
+  // so a train running 40 minutes late is not read as passing it 40 minutes early.
+  const placeRanks = (rows) => {
+    let carry = 0;
+    return rows.map((row) => {
+      const booked = reportAwareBooked(row);
+      const live = liveSeconds(row);
+      if (booked == null) return rank(live);
+      if (live == null) return rank(booked) + carry;
+      let delta = (normaliseSeconds(live) - normaliseSeconds(booked) + DAY_SECONDS) % DAY_SECONDS;
+      if (delta > DAY_SECONDS / 2) delta -= DAY_SECONDS;
+      carry = delta;
+      return rank(booked) + delta;
+    });
   };
   floating.sort((a, b) => (rank(liveSeconds(a.row)) ?? 1e15) - (rank(liveSeconds(b.row)) ?? 1e15) || a.index - b.index);
   for (const item of floating) {
@@ -428,8 +452,9 @@ export function sortCallsByWttTime(rows) {
       continue;
     }
     let index = ordered.length;
+    const refs = placeRanks(ordered);
     for (let i = 0; i < ordered.length; i++) {
-      const ref = placeRank(ordered[i]);
+      const ref = refs[i];
       if (ref == null) continue;
       if (ref > at) {
         index = i;

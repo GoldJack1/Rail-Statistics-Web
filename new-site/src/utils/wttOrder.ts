@@ -22,6 +22,7 @@ export type WttTimed = {
   eta?: string | null
   etd?: string | null
   etp?: string | null
+  actualSource?: string | null
 }
 
 function clockSeconds(value: string | null | undefined): number | null {
@@ -44,9 +45,21 @@ function earliest(values: Array<number | null>): number | null {
   return Math.min(...found)
 }
 
+/**
+ * A train describer, TRUST or inferred step is stored with the time the train went by in the working-pass column. That
+ * is a report, not a booked time, so it is placed by its live clock and not against the timetable.
+ */
+function isReport(stop: WttTimed): boolean {
+  const source = String(stop.actualSource || '')
+  if (source !== 'td' && source !== 'trust' && source !== 'inferred') return false
+  if (stop.wta || stop.wtd || !stop.atp || !stop.wtp) return false
+  return String(stop.wtp).slice(0, 5) === String(stop.atp).slice(0, 5)
+}
+
 /** Booked working time, then the public time. A live clock does not move a booked call. */
 export function wttStopSeconds(stop: WttTimed | null | undefined): number | null {
   if (!stop) return null
+  if (isReport(stop)) return null
   const working = earliest([clockSeconds(stop.wta), clockSeconds(stop.wtd), clockSeconds(stop.wtp)])
   if (working != null) return working
   return earliest([clockSeconds(stop.pta), clockSeconds(stop.ptd)])
@@ -152,8 +165,23 @@ export function sortStopsByWttTime<T extends WttTimed>(stops: T[]): T[] {
       continue
     }
     let index = ordered.length
+    // A booked call nobody reported keeps the lateness of the call before it, so a late train is not read as
+    // passing it early.
+    let carry = 0
     for (let i = 0; i < ordered.length; i++) {
-      const ref = liveRank(liveStopSeconds(ordered[i]) ?? wttStopSeconds(ordered[i]))
+      const booked = wttStopSeconds(ordered[i])
+      const live = liveStopSeconds(ordered[i])
+      let ref: number | null
+      if (live != null && booked != null) {
+        let delta = (normaliseSeconds(live) - normaliseSeconds(booked) + DAY_SECONDS) % DAY_SECONDS
+        if (delta > DAY_SECONDS / 2) delta -= DAY_SECONDS
+        carry = delta
+        ref = liveRank(live)
+      } else if (live != null) {
+        ref = liveRank(live)
+      } else {
+        ref = liveRank(booked == null ? null : booked + carry)
+      }
       if (ref == null) continue
       if (ref > at) {
         index = i

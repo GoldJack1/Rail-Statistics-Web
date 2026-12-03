@@ -1020,6 +1020,7 @@ async function computeServiceDetail(ymd, rid, atRaw, hop = 0) {
     calls = applyLiveToInferred(db, calls, svc.train_id, catalog);
     calls = carryRunningLateness(calls);
     calls = settleUnreportedPasses(calls);
+    calls = sortCallsByWttTime(calls);
     calls = dropPassesOffTheLeg(calls, segmentCoords);
     calls = assignTrackMiles(calls, track, catalog);
   }

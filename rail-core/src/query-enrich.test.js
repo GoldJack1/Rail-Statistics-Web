@@ -297,6 +297,25 @@ test("a booked pass off the leg between its neighbours is left out", () => {
   assert.deepEqual(on.map((call) => call.tiploc), ["BRHOUSE", "GRTLNDJ", "DYCLJN"]);
 });
 
+test("a station booked as a pass that a diverted train never reached is left out, one the railway reported stays", () => {
+  const coords = new Map([
+    ["MNCROXR", { e: 0, n: 0 }],
+    ["WRGT", { e: -30000, n: -5000 }],
+    ["MNCRDGT", { e: 1500, n: -500 }],
+    ["SHEFFLD", { e: 500, n: 400 }],
+  ]);
+  const out = dropPassesOffTheLeg(
+    [
+      { tiploc: "MNCROXR", is_passing: 0, crs: "MCO", ata: "11:11", atd: "11:14", actual_source: "darwin" },
+      { tiploc: "WRGT", is_passing: 1, crs: "WAC", wtp: "10:57" },
+      { tiploc: "SHEFFLD", is_passing: 1, crs: "SHF", wtp: "10:58", atp: "10:59", actual_source: "darwin" },
+      { tiploc: "MNCRDGT", is_passing: 1, crs: "DGT", atp: "11:14", actual_source: "td" },
+    ],
+    coords,
+  );
+  assert.deepEqual(out.map((c) => c.tiploc), ["MNCROXR", "SHEFFLD", "MNCRDGT"]);
+});
+
 test("the other junction out of a stop is not added on the route this train takes", () => {
   const coords = new Map([
     ["MIRFILD", { e: 0, n: 0 }],

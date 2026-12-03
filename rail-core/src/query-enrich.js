@@ -1311,6 +1311,8 @@ function timedCalls(calls) {
 
 /** A place off to one side of the calls either side of it, in metres. */
 const CHORD_EXTRA_M = 2000;
+/** A booked or describer-reported station is kept this far off the straight line between the calls either side. */
+const PASSENGER_OFF_LEG_M = 8000;
 
 /**
  * A booked pass whose grid is not on the way between the stops either side.
@@ -1328,12 +1330,23 @@ export function dropPassesOffTheLeg(calls, coords, slack = CHORD_EXTRA_M) {
   };
   return rows
     .filter((call, index) => {
-      if (!Number(call?.is_passing) || passenger(call)) return true;
+      const seen = Boolean(call?.atp || call?.atd || call?.ata);
+      // A booked stop with no report is kept unless the train was seen at calls either side and went well away from it.
+      if (!Number(call?.is_passing) && (seen || Number(call?.cancelled))) return true;
+      // A station the railway itself reported this train past stays. One only booked, or put there by a describer
+      // berth, goes when it is well off the way, as the stations a diverted train never reached.
+      const reported = Boolean(call?.atp || call?.atd || call?.ata) && !["td", "inferred"].includes(String(call?.actual_source || ""));
+      if (passenger(call) && reported) return true;
+      const room = passenger(call) || !Number(call?.is_passing) ? Math.max(slack, PASSENGER_OFF_LEG_M) : slack;
       const here = place(call);
       if (!here) return true;
+      // A station is judged against the calls the train really made or was seen at, so a run of booked stations a
+      // diverted train never reached cannot vouch for one another.
+      const anchored = passenger(call) || !Number(call?.is_passing);
+      const usable = (row) => !anchored || Boolean(row?.atp || row?.atd || row?.ata);
       let prev = null;
       for (let i = index - 1; i >= 0; i -= 1) {
-        const found = place(rows[i]);
+        const found = usable(rows[i]) ? place(rows[i]) : null;
         if (found) {
           prev = found;
           break;
@@ -1341,7 +1354,7 @@ export function dropPassesOffTheLeg(calls, coords, slack = CHORD_EXTRA_M) {
       }
       let next = null;
       for (let i = index + 1; i < rows.length; i += 1) {
-        const found = place(rows[i]);
+        const found = usable(rows[i]) ? place(rows[i]) : null;
         if (found) {
           next = found;
           break;
@@ -1350,7 +1363,7 @@ export function dropPassesOffTheLeg(calls, coords, slack = CHORD_EXTRA_M) {
       if (!prev || !next) return true;
       const direct = Math.hypot(prev.e - next.e, prev.n - next.n);
       const via = Math.hypot(prev.e - here.e, prev.n - here.n) + Math.hypot(here.e - next.e, here.n - next.n);
-      return via - direct <= slack;
+      return via - direct <= room;
     })
     .map((call, seq) => ({ ...call, seq }));
 }

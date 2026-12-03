@@ -28,6 +28,14 @@ const FILTERED_SNAP_RADII_M = [60, 300];
 /** A soft stop may use a track this much further than the nearest one, if that makes the route better. */
 const SOFT_ALTERNATIVE_M = 12;
 const MAX_CHOICES = 6;
+/**
+ * A soft stop may also use a different track this far out, one for each way, when the nearest cannot reach the next
+ * stop sensibly. A station pinned on the Elizabeth line at Farringdon is 60 m from the Thameslink track it is on.
+ * Those cost twice as much for each metre, so they are used only when they save a real distance.
+ */
+const WIDER_ALTERNATIVE_M = 150;
+const WIDER_CHOICES = 16;
+const WIDER_OFFSET_FACTOR = 2;
 /** Each metre a stop sits from its track costs this many seconds. */
 const OFFSET_SECONDS_PER_M = 1;
 /** Reversing at a soft stop. */
@@ -40,6 +48,8 @@ export const MAX_TURN_DEGREES = 110;
 const MAX_TURN_COS = Math.cos((MAX_TURN_DEGREES * Math.PI) / 180);
 /** A search that has looked at this many directed edges has lost its way. */
 const MAX_EXPANSIONS = 3_000_000;
+/** A leg with several places it may end looks this much further than its best, so the next leg can choose among them. */
+const ALTERNATIVE_SECONDS = 300;
 
 /** Seconds to turn from arriving on `de` to leaving on `de2`, or -1 when no train can. */
 function turnSeconds(graph, de, de2) {
@@ -112,7 +122,19 @@ function snap(graph, costs, point, mode) {
     if (!found.length) continue;
     const nearest = found[0].distM;
     const kept = mode === "hard" ? found : found.filter((c) => c.distM <= nearest + SOFT_ALTERNATIVE_M).slice(0, MAX_CHOICES);
-    return kept.map((c) => ({ ...c, offSeconds: c.distM * OFFSET_SECONDS_PER_M }));
+    const choices = kept.map((c) => ({ ...c, offSeconds: c.distM * OFFSET_SECONDS_PER_M }));
+    if (mode !== "hard") {
+      const ways = new Set(kept.map((c) => graph.way[c.edge]));
+      let added = 0;
+      for (const c of graph.nearest(point[0], point[1], nearest + WIDER_ALTERNATIVE_M, allowed, 200)) {
+        if (added >= WIDER_CHOICES) break;
+        if (c.distM <= nearest + SOFT_ALTERNATIVE_M || ways.has(graph.way[c.edge])) continue;
+        ways.add(graph.way[c.edge]);
+        choices.push({ ...c, offSeconds: c.distM * OFFSET_SECONDS_PER_M * WIDER_OFFSET_FACTOR });
+        added++;
+      }
+    }
+    return choices;
   }
   return [];
 }
@@ -126,7 +148,16 @@ function routeLeg(graph, costs, sources, targets) {
   const { weightPerM, minWeightPerM } = costs;
   const generation = ++graph.generation;
   const heap = new Heap();
-  let best = { total: Infinity };
+  // The cheapest way to each target. A leg with several targets keeps looking a little past the first it finds, so the
+  // next leg can start from whichever of them suits it.
+  const byTarget = new Array(targets.length).fill(null);
+  let bestTotal = Infinity;
+  const slack = targets.length > 1 ? ALTERNATIVE_SECONDS : 0;
+  const offer = (ti, candidate) => {
+    if (byTarget[ti] && byTarget[ti].total <= candidate.total) return;
+    byTarget[ti] = candidate;
+    if (candidate.total < bestTotal) bestTotal = candidate.total;
+  };
 
   const estimate = (node) => {
     let nearest = Infinity;
@@ -157,7 +188,7 @@ function routeLeg(graph, costs, sources, targets) {
         const delta = target.along - source.along;
         if (delta !== 0 && (delta > 0 ? 0 : 1) !== d) return;
         const total = base + Math.abs(delta) * weightPerM[edge * 2 + d] + target.offSeconds;
-        if (total < best.total) best = { total, kind: "direct", source: si, target: ti, dir: d };
+        offer(ti, { total, kind: "direct", source: si, dir: d });
       });
       const remaining = d === 0 ? length - source.along : source.along;
       relax(edge * 2 + d, base + remaining * weightPerM[edge * 2 + d], -1, si);
@@ -171,7 +202,7 @@ function routeLeg(graph, costs, sources, targets) {
     const node = graph.endNode(de);
     // A better way to this edge was found after this entry was queued.
     if (heap.lastKey > g + estimate(node) + 1e-6) continue;
-    if (heap.lastKey >= best.total) break;
+    if (heap.lastKey >= bestTotal + slack) break;
     if (++expansions > MAX_EXPANSIONS) return null;
 
     // Can the route end on an edge that starts or ends here?
@@ -179,16 +210,12 @@ function routeLeg(graph, costs, sources, targets) {
       const edge = target.edge;
       if (graph.edgeA[edge] === node) {
         const turn = turnSeconds(graph, de, edge * 2);
-        if (turn >= 0) {
-          const total = g + turn + target.along * weightPerM[edge * 2] + target.offSeconds;
-          if (total < best.total) best = { total, kind: "chain", de, entry: edge * 2, target: ti, dir: 0 };
-        }
+        if (turn >= 0) offer(ti, { total: g + turn + target.along * weightPerM[edge * 2] + target.offSeconds, kind: "chain", de, entry: edge * 2, dir: 0 });
       }
       if (graph.edgeB[edge] === node) {
         const turn = turnSeconds(graph, de, edge * 2 + 1);
         if (turn >= 0) {
-          const total = g + turn + (graph.length[edge] - target.along) * weightPerM[edge * 2 + 1] + target.offSeconds;
-          if (total < best.total) best = { total, kind: "chain", de, entry: edge * 2 + 1, target: ti, dir: 1 };
+          offer(ti, { total: g + turn + (graph.length[edge] - target.along) * weightPerM[edge * 2 + 1] + target.offSeconds, kind: "chain", de, entry: edge * 2 + 1, dir: 1 });
         }
       }
     });
@@ -203,45 +230,42 @@ function routeLeg(graph, costs, sources, targets) {
     }
   }
 
-  if (!Number.isFinite(best.total)) return null;
+  if (!Number.isFinite(bestTotal)) return null;
 
-  const target = targets[best.target];
-  if (best.kind === "direct") {
-    const source = sources[best.source];
-    return {
-      total: best.total,
-      pieces: [{ edge: source.edge, from: source.along, to: target.along }],
-      source: best.source,
-      target: best.target,
-      endDir: best.dir,
-    };
-  }
-
-  const chain = [];
-  let at = best.de;
-  let source = -1;
-  while (at !== -1) {
-    chain.push(at);
-    if (graph.prev[at] === -1) {
-      source = graph.startSource[at];
-      break;
+  // The pieces of each way found are read now, before the next search reuses the graph's scratch space.
+  const results = byTarget.map((found, ti) => {
+    if (!found || found.total > bestTotal + slack) return null;
+    const target = targets[ti];
+    if (found.kind === "direct") {
+      const source = sources[found.source];
+      return { total: found.total, pieces: [{ edge: source.edge, from: source.along, to: target.along }], source: found.source, endDir: found.dir };
     }
-    at = graph.prev[at];
-  }
-  chain.reverse();
-
-  const start = sources[source];
-  const pieces = [];
-  chain.forEach((de, index) => {
-    const edge = de >> 1;
-    const length = graph.length[edge];
-    const forward = (de & 1) === 0;
-    if (index === 0) pieces.push({ edge, from: start.along, to: forward ? length : 0 });
-    else pieces.push({ edge, from: forward ? 0 : length, to: forward ? length : 0 });
+    const chain = [];
+    let at = found.de;
+    let source = -1;
+    while (at !== -1) {
+      chain.push(at);
+      if (graph.prev[at] === -1) {
+        source = graph.startSource[at];
+        break;
+      }
+      at = graph.prev[at];
+    }
+    chain.reverse();
+    const start = sources[source];
+    const pieces = [];
+    chain.forEach((de, index) => {
+      const edge = de >> 1;
+      const length = graph.length[edge];
+      const forward = (de & 1) === 0;
+      if (index === 0) pieces.push({ edge, from: start.along, to: forward ? length : 0 });
+      else pieces.push({ edge, from: forward ? 0 : length, to: forward ? length : 0 });
+    });
+    const entryEdge = found.entry >> 1;
+    pieces.push({ edge: entryEdge, from: found.dir === 0 ? 0 : graph.length[entryEdge], to: target.along });
+    return { total: found.total, pieces, source, endDir: found.dir };
   });
-  const entryEdge = best.entry >> 1;
-  pieces.push({ edge: entryEdge, from: best.dir === 0 ? 0 : graph.length[entryEdge], to: target.along });
-  return { total: best.total, pieces, source, target: best.target, endDir: best.dir };
+  return results;
 }
 
 /** Appends a detail range, joining it to the one before when the value has not changed. */
@@ -312,33 +336,45 @@ function routeThrough(graph, request) {
     ],
     place: c,
   }));
+  // Each place a leg may end is kept with the way it was reached, so the stop it settles on is the one that suits the
+  // legs after it as well as the one before.
+  for (let leg = 0; leg < points.length - 1; leg++) {
+    const targets = candidates[leg + 1];
+    const results = routeLeg(graph, costs, sources, targets);
+    if (!results) return { error: `No route between stop ${leg + 1} and stop ${leg + 2}` };
+    // The next leg leaves from where this one arrived. A train goes on in the way it was going, and may also
+    // reverse where the stop allows it, at a cost.
+    const next = [];
+    results.forEach((result, ti) => {
+      if (!result) return;
+      const reached = targets[ti];
+      const ahead = result.endDir;
+      next.push({
+        edge: reached.edge,
+        along: reached.along,
+        offSeconds: result.total,
+        dirs: reverses[leg + 1] ? [{ d: ahead, penalty: 0 }, { d: 1 - ahead, penalty: REVERSE_SECONDS }] : [{ d: ahead, penalty: 0 }],
+        place: reached,
+        legPieces: result.pieces,
+        from: sources[result.source],
+      });
+    });
+    sources = next;
+  }
+
+  const final = sources.reduce((a, b) => (b.offSeconds < a.offSeconds ? b : a));
+  const trail = [];
+  for (let at = final; at && at.legPieces; at = at.from) trail.push(at);
+  trail.reverse();
   const pieces = [];
   const snapped = [];
   const legM = [];
-
-  for (let leg = 0; leg < points.length - 1; leg++) {
-    const targets = candidates[leg + 1];
-    const result = routeLeg(graph, costs, sources, targets);
-    if (!result) return { error: `No route between stop ${leg + 1} and stop ${leg + 2}` };
-    if (leg === 0) snapped.push([sources[result.source].place.lat, sources[result.source].place.lng]);
-    const reached = targets[result.target];
-    snapped.push([reached.lat, reached.lng]);
-    pieces.push(...result.pieces);
-    legM.push(Math.round(result.pieces.reduce((sum, piece) => sum + Math.abs(piece.to - piece.from), 0)));
-
-    // The next leg leaves from where this one arrived. A train goes on in the way it was going, and may also
-    // reverse where the stop allows it, at a cost.
-    const ahead = result.endDir;
-    sources = [
-      {
-        edge: reached.edge,
-        along: reached.along,
-        offSeconds: 0,
-        dirs: reverses[leg + 1] ? [{ d: ahead, penalty: 0 }, { d: 1 - ahead, penalty: REVERSE_SECONDS }] : [{ d: ahead, penalty: 0 }],
-        place: reached,
-      },
-    ];
-  }
+  trail.forEach((at, leg) => {
+    if (leg === 0) snapped.push([at.from.place.lat, at.from.place.lng]);
+    snapped.push([at.place.lat, at.place.lng]);
+    pieces.push(...at.legPieces);
+    legM.push(Math.round(at.legPieces.reduce((sum, piece) => sum + Math.abs(piece.to - piece.from), 0)));
+  });
 
   const line = assemble(graph, costs, pieces);
   if (line.coordinates.length < 2) return { error: "The stops are on the same spot" };

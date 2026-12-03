@@ -51,3 +51,16 @@ describe('sortStopsByWttTime', () => {
     ])
   })
 })
+
+describe('a late or diverted train', () => {
+  it('keeps describer steps in the order the train ran, not booked order', () => {
+    const stops = [
+      { id: 'NOT', wtd: '08:45', atd: '09:22' },
+      { id: 'ALF', wta: '09:06', wtd: '09:07', ata: '09:46', atd: '09:47', actualSource: 'darwin' },
+      { id: 'ILK', wtp: '09:34:26', atp: '09:34:26', actualSource: 'td' },
+      { id: 'SHF', wta: '09:38', wtd: '09:43' },
+      { id: 'DOR', wtp: '10:20:53', atp: '10:20:53', actualSource: 'td' },
+    ]
+    expect(sortStopsByWttTime(stops).map((s) => s.id)).toEqual(['NOT', 'ILK', 'ALF', 'SHF', 'DOR'])
+  })
+})
