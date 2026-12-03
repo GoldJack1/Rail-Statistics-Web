@@ -624,6 +624,9 @@ export async function cancelledRunLines(mapped, platformAt, roadsAt, route) {
     if (vias.length >= 2) {
       const drawn = await platformRailRoute(vias, route);
       if (drawn.path && drawn.path.length >= 2) lines.push(filletRailRoute(drawn.path));
+      // Track the map does not hold, such as a tunnel, cannot be followed. The stretch does not run, so a straight line
+      // through its stops still shows where the train was not going.
+      else lines.push(vias.map((via) => [via.lat, via.lng]));
     }
     first = last;
   }

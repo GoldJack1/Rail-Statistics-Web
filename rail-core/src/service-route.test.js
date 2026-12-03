@@ -184,6 +184,10 @@ test("a part-cancelled service draws the cancelled start or end from the call th
   assert.equal(answer.cancelledPaths.length, 1);
   assert.deepEqual(answer.cancelledPaths[0][0], [53.82, -1.49]);
   assert.deepEqual(answer.cancelledPaths[0].at(-1), [53.9, -1.45]);
+  // When the track cannot be followed, the cancelled stretch is a straight line through its stops.
+  const noTrack = await serviceRoute({ stops }, { platforms: async () => ({}), rules: [], route: async (points) => (points.length === 2 && points[0][0] === 53.8 ? straight(points) : null) });
+  assert.equal(noTrack.cancelledPaths.length, 1);
+  assert.deepEqual(noTrack.cancelledPaths[0], [[53.82, -1.49], [53.86, -1.47], [53.9, -1.45]]);
   const between = [
     stop(0, 53.8, -1.5),
     stop(1, 53.84, -1.48, { cancelled: true }),
