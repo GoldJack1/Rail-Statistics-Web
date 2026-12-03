@@ -36,3 +36,17 @@ test("without a time window every working of the headcode is included", () => {
     ["NRCH", "LEEDS", "COTNGLY", "MRLY", "HLFX", "BRADIN", "GRVPK"],
   );
 });
+
+test("a step at an unlisted place has to be near a time the train was booked or ran at", async () => {
+  const { stepFitsWorking } = await import("./td-match.js");
+  const booked = [22 * 60 + 14, 22 * 60 + 55];
+  assert.equal(stepFitsWorking(booked, [], 22 * 60 + 30), true);
+  assert.equal(stepFitsWorking(booked, [], 6 * 60 + 24), false);
+  assert.equal(stepFitsWorking(booked, [], 19 * 60 + 43), false);
+  // Running two hours late, it is near a time it ran at.
+  assert.equal(stepFitsWorking(booked, [24 * 60 + 10], 24 * 60 + 25), true);
+  // Past midnight.
+  assert.equal(stepFitsWorking([23 * 60 + 50], [], 10), true);
+  // Nothing to compare with.
+  assert.equal(stepFitsWorking([], [], 6 * 60), true);
+});

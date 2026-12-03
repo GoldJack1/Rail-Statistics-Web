@@ -37,6 +37,24 @@ export function actualBelongsToBooked(booked, actual) {
   return late >= -EARLY_ACTUAL_LIMIT_MIN && late <= HEADCODE_ACTUAL_MATCH_MIN;
 }
 
+/** A step at a place the timetable does not list is kept when it is this near one of the train's booked times. */
+const NEW_PLACE_BOOKED_WINDOW_MIN = 90;
+/** Or this near a time the train is known to have actually run at, so a late train keeps its steps. */
+const NEW_PLACE_RUN_WINDOW_MIN = 30;
+
+/**
+ * Whether a step at a place the service does not list belongs to it. A headcode is reused by other trains the same day,
+ * in other parts of the country, and the steps of all of them arrive under it. A step in a place the service never
+ * calls is told apart by its time: it has to fall near a time this train was booked at, or one it has run at.
+ * `booked` and `ran` are minutes of the day; `minute` is the step's. A service with no times has nothing to compare.
+ */
+export function stepFitsWorking(booked, ran, minute) {
+  if (minute == null) return true;
+  if (!booked.length && !ran.length) return true;
+  const near = (list, window) => list.some((at) => Math.abs(minutesAfter(minute, at)) <= window);
+  return near(booked, NEW_PLACE_BOOKED_WINDOW_MIN) || near(ran, NEW_PLACE_RUN_WINDOW_MIN);
+}
+
 function clockMinute(value) {
   const match = /^(\d{1,2}):(\d{2})/.exec(String(value || "").trim());
   if (!match) return null;

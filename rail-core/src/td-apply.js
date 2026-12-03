@@ -6,7 +6,7 @@
 import { hhmm, hhmmLondon, hhmmss, hhmmssLondon, liveKind, openCatalog, openDayDb, operatingDayYmd, upsertCall } from "./db.js";
 import { resolveSmartTiploc } from "./import-smart.js";
 import { nrodCandidateDays, writeDaysForRid } from "./nrod-write-days.js";
-import { actualBelongsToBooked, isSignallingBerth, tdClockBelongsToRid } from "./td-match.js";
+import { actualBelongsToBooked, isSignallingBerth, stepFitsWorking, tdClockBelongsToRid } from "./td-match.js";
 
 export function ensureTdTables(db) {
   db.exec(`
@@ -153,12 +153,40 @@ function tdActualFitsCall(existing, actual) {
   return actualBelongsToBooked(booked, minute);
 }
 
+/**
+ * Whether a step at a place this service does not list is on this train's own time. The booked times are those of its
+ * timetable and Darwin rows; the times it ran at are its recorded actuals. Steps from another train that shares the
+ * headcode are hours away, or in another part of the country, and are left out.
+ */
+function tdStepFitsService(db, rid, actual) {
+  const minute = clockMinute(actual);
+  if (minute == null) return true;
+  const rows = db
+    .prepare(
+      `SELECT wta, wtd, wtp, sta, std, ata, atd, atp, actual_source FROM calls WHERE rid = ?`,
+    )
+    .all(rid);
+  const booked = [];
+  const ran = [];
+  const add = (list, value) => {
+    const at = clockMinute(value);
+    if (at != null) list.push(at);
+  };
+  for (const row of rows) {
+    if (row.actual_source === "td") continue;
+    for (const key of ["wta", "wtd", "wtp", "sta", "std"]) add(booked, row[key]);
+    for (const key of ["ata", "atd", "atp"]) add(ran, row[key]);
+  }
+  return stepFitsWorking(booked, ran, minute);
+}
+
 function upsertTdPass(db, { rid, tiploc, crs, platform, actual }) {
   if (!rid || !tiploc) return;
   const existing = db
     .prepare(`SELECT is_passing, wta, wtd, wtp FROM calls WHERE rid = ? AND tiploc = ?`)
     .get(rid, tiploc);
   if (!tdActualFitsCall(existing, actual)) return;
+  if (!existing && !tdStepFitsService(db, rid, actual)) return;
   const publicStop = existing && !Number(existing.is_passing);
   if (publicStop) {
     // Don't convert a public stop into a pass; only fill live if empty.
@@ -513,6 +541,40 @@ export function replayTdEventsForDay(dataDir, ymd, opts = {}) {
   return { applied, total };
 }
 
+/**
+ * The steps already stored on a day that another train under the same headcode wrote: rows that only the describer
+ * reported, at a place the service does not list, at a time that is not this train's. Returns how many there are, and
+ * deletes them when `apply` is true.
+ */
+export function pruneMisfitTdCalls(dataDir, ymd, { apply = false } = {}) {
+  const db = openDayDb(dataDir, ymd);
+  try {
+    db.exec("PRAGMA busy_timeout=300000");
+    const rows = db
+      .prepare(
+        `SELECT t.rid, t.seq, t.tiploc, COALESCE(t.atp, t.wtp) AS clock FROM calls t
+         WHERE t.actual_source = 'td' AND t.is_passing = 1
+           AND NOT EXISTS (SELECT 1 FROM calls o WHERE o.rid = t.rid AND o.tiploc = t.tiploc AND COALESCE(o.actual_source, '') <> 'td')`,
+      )
+      .all();
+    const misfits = rows.filter((row) => !tdStepFitsService(db, row.rid, row.clock));
+    if (apply && misfits.length) {
+      const remove = db.prepare(`DELETE FROM calls WHERE rid = ? AND seq = ?`);
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        for (const row of misfits) remove.run(row.rid, row.seq);
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    }
+    return { checked: rows.length, misfits: misfits.length, removed: apply ? misfits.length : 0 };
+  } finally {
+    db.close();
+  }
+}
+
 export function tdForHeadcode(db, headcode) {
   if (!headcode) return null;
   ensureTdTables(db);
@@ -526,6 +588,13 @@ export function tdForHeadcode(db, headcode) {
       .get(String(headcode).toUpperCase()) || null;
   if (!row) return null;
   return row;
+}
+
+const runningAsPruneCli = process.argv[1]?.replace(/\\/g, "/").endsWith("/td-apply.js") && process.argv[3] === "prune";
+if (runningAsPruneCli) {
+  const out = pruneMisfitTdCalls(process.env.DATA_DIR ?? "./data", process.argv[2], { apply: process.argv[4] === "--apply" });
+  console.log(`td-prune ${process.argv[2]} checked=${out.checked} misfits=${out.misfits} removed=${out.removed}`);
+  process.exit(0);
 }
 
 const runningAsCli = process.argv[1]?.replace(/\\/g, "/").endsWith("/td-apply.js");
