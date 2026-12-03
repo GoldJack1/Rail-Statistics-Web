@@ -370,6 +370,7 @@ export function ServiceJourneyMap({
           platforms={activePlatforms}
           stopMarks={route.marks}
           railPath={route.path}
+          cancelledPaths={route.cancelledPaths}
           routeColor={routeColor}
           fullscreen={expanded}
           onToggleFullscreen={toggleFullscreen}

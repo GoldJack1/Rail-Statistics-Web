@@ -83,6 +83,10 @@ function londonNowRailwaySeconds(): number {
   return railwayDaySecondsFromClock(`${pick('hour')}:${pick('minute')}:${pick('second')}`) ?? 0
 }
 
+function cancelledCollection(lines: LatLngTuple[][]): GeoJSON.FeatureCollection {
+  return { type: 'FeatureCollection', features: lines.flatMap((line) => lineCollection(line).features) }
+}
+
 function lineCollection(path: LatLngTuple[]): GeoJSON.FeatureCollection {
   const features: GeoJSON.Feature[] = splitRouteGaps(path).map((segment) => ({
     type: 'Feature',
@@ -224,6 +228,20 @@ function placeTip(
   tip.setLngLat(lngLat).setHTML(tipHtml(label)).addTo(map)
 }
 
+const NO_LINES: LatLngTuple[][] = []
+
+/** True once the service has finished and the train is at its last stop that ran, so there is no live position to show. */
+function hasFinished(
+  location: { phase?: string | null } | null | undefined,
+  mapped: Array<{ index: number; cancelled?: boolean }>,
+  position: { atStation?: boolean; from?: { index: number } },
+): boolean {
+  if (location?.phase !== 'finished' || !position.atStation) return false
+  const ran = mapped.filter((stop) => !stop.cancelled)
+  const last = ran[ran.length - 1]
+  return Boolean(last && position.from && position.from.index === last.index)
+}
+
 function setSource(map: MapLibreMap, id: string, data: GeoJSON.FeatureCollection) {
   const source = map.getSource(id) as GeoJSONSource | undefined
   source?.setData(data)
@@ -241,6 +259,7 @@ export function ServiceTracksMap({
   platforms,
   stopMarks = NO_MARKS,
   railPath = null,
+  cancelledPaths = NO_LINES,
   routeColor,
   fullscreen,
   onToggleFullscreen,
@@ -261,6 +280,8 @@ export function ServiceTracksMap({
   stopMarks?: Record<string, { lat: number; lng: number }>
   /** The rail-map line from the query service. Null until it answers, or when it has none. */
   railPath?: LatLngTuple[] | null
+  /** The cancelled start or end of a part-cancelled service, drawn as a red and white dashed line. */
+  cancelledPaths?: LatLngTuple[][]
   routeColor: string
   fullscreen: boolean
   onToggleFullscreen: () => void
@@ -275,6 +296,8 @@ export function ServiceTracksMap({
   const [mapReady, setMapReady] = useState<MapLibreMap | null>(null)
   const [zoom, setZoom] = useState(8)
   const pathRef = useRef<LatLngTuple[] | null>(null)
+  const cancelledRef = useRef<LatLngTuple[][]>(NO_LINES)
+  const hadLiveRef = useRef(false)
   const branchPathsRef = useRef<Map<string, LatLngTuple[]>>(new Map())
   const userPointRef = useRef<{ lat: number; lng: number } | null>(null)
   const [styleEpoch, setStyleEpoch] = useState(0)
@@ -355,6 +378,7 @@ export function ServiceTracksMap({
       attachRailLayers(map, tracksRailInk(basemapRef.current))
       map.addSource('tracks-route', { type: 'geojson', data: EMPTY })
       map.addSource('tracks-extra-route', { type: 'geojson', data: EMPTY })
+      map.addSource('tracks-cancelled-route', { type: 'geojson', data: EMPTY })
       map.addSource('tracks-stops', { type: 'geojson', data: EMPTY })
       map.addSource('tracks-extra-stops', { type: 'geojson', data: EMPTY })
       map.addSource('tracks-live', { type: 'geojson', data: EMPTY })
@@ -369,6 +393,21 @@ export function ServiceTracksMap({
           'line-opacity': tracksRouteCasing(basemapRef.current) ? 0.9 : 0,
         },
         layout: { 'line-cap': 'round', 'line-join': 'round' },
+      })
+      // The part that does not run: a white line with red dashes over it.
+      map.addLayer({
+        id: 'tracks-cancelled-base',
+        type: 'line',
+        source: 'tracks-cancelled-route',
+        paint: { 'line-color': '#ffffff', 'line-width': ROUTE_LINE_WIDTH, 'line-opacity': 1 },
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
+      })
+      map.addLayer({
+        id: 'tracks-cancelled-dash',
+        type: 'line',
+        source: 'tracks-cancelled-route',
+        paint: { 'line-color': '#dc2626', 'line-width': ROUTE_LINE_WIDTH, 'line-opacity': 1, 'line-dasharray': [2, 2] },
+        layout: { 'line-cap': 'butt', 'line-join': 'round' },
       })
       map.addLayer({
         id: 'tracks-extra-line',
@@ -467,6 +506,7 @@ export function ServiceTracksMap({
         }
       }
       if (pathRef.current) setSource(map, 'tracks-route', lineCollection(pathRef.current))
+      setSource(map, 'tracks-cancelled-route', cancelledCollection(cancelledRef.current))
       setSource(map, 'tracks-stops', stopCollection(
         shownStops(inputRef.current.mapped, inputRef.current.callsOnly),
         pathRef.current,
@@ -575,6 +615,13 @@ export function ServiceTracksMap({
     // waypointKey is the point list. Array identity changes every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeMode, waypointKey, railPath, mapReady])
+
+  useEffect(() => {
+    cancelledRef.current = cancelledPaths
+    const map = mapRef.current
+    if (!mapReady || !map?.getSource('tracks-cancelled-route')) return
+    setSource(map, 'tracks-cancelled-route', cancelledCollection(cancelledPaths))
+  }, [cancelledPaths, mapReady])
 
   useEffect(() => {
     const map = mapRef.current
@@ -773,7 +820,8 @@ export function ServiceTracksMap({
       }
       const points: Array<{ lat: number; lng: number; label: string; id: string }> = []
       const primary = liveJourneyPosition(current.stops || [], current.mapped, current.location, now)
-      const primaryLive = primary ? snapLiveToRailPath(primary, pathRef.current) : null
+      const primaryLive = primary && !hasFinished(current.location, current.mapped, primary) ? snapLiveToRailPath(primary, pathRef.current) : null
+      if (!primaryLive) shownRef.current = null
       if (primaryLive && Number.isFinite(primaryLive.lat)) {
         const label = current.branches.length ? withHeadcode(current.trainId, primaryLive.label) : primaryLive.label
         const at = place(shownRef.current || undefined, primaryLive.lat, primaryLive.lng)
@@ -782,13 +830,19 @@ export function ServiceTracksMap({
       }
       for (const branch of current.branches) {
         const raw = liveJourneyPosition(branch.stops, branch.mapped, branch.location, now)
-        const live = raw ? snapLiveToRailPath(raw, branchPathsRef.current.get(branch.rid) || null) : null
+        const live = raw && !hasFinished(branch.location, branch.mapped, raw) ? snapLiveToRailPath(raw, branchPathsRef.current.get(branch.rid) || null) : null
         if (!live || !Number.isFinite(live.lat)) continue
         const at = place(shownBranchesRef.current.get(branch.rid), live.lat, live.lng)
         shownBranchesRef.current.set(branch.rid, at)
         points.push({ ...at, label: withHeadcode(branch.trainId, live.label), id: branch.rid })
       }
-      if (!points.length) return
+      // A service that has finished shows no marker, so the last one is cleared.
+      if (!points.length) {
+        if (hadLiveRef.current) setSource(map, 'tracks-live', EMPTY)
+        hadLiveRef.current = false
+        return
+      }
+      hadLiveRef.current = true
       setSource(map, 'tracks-live', liveCollection(points))
       const followed = tipLiveRef.current ? points.find((point) => point.id === tipLiveRef.current) : null
       if (followed && tipRef.current) {

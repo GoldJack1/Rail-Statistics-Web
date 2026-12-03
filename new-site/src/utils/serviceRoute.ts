@@ -10,6 +10,8 @@ import { isValidStationCoordinate } from './stationCoordinates'
  */
 export type ServiceRoute = {
   path: LatLngTuple[] | null
+  /** The cancelled start or end of a part-cancelled service, one line for each stretch. */
+  cancelledPaths: LatLngTuple[][]
   /** False for the first answer, before a point on the wrong track is corrected. */
   complete: boolean
   /** The platform a routing rule booked, by stop index. */
@@ -20,7 +22,7 @@ export type ServiceRoute = {
   marks: Record<string, { lat: number; lng: number }>
 }
 
-export const NO_SERVICE_ROUTE: ServiceRoute = { path: null, complete: false, booked: {}, platforms: {}, marks: {} }
+export const NO_SERVICE_ROUTE: ServiceRoute = { path: null, cancelledPaths: [], complete: false, booked: {}, platforms: {}, marks: {} }
 
 function readPair(value: unknown): { lat: number; lng: number } | null {
   if (!Array.isArray(value) || value.length < 2) return null
@@ -66,6 +68,18 @@ export function readServiceRoute(payload: unknown): ServiceRoute | null {
     }
     if (path.length < 2) path = null
   }
+  const cancelledPaths: LatLngTuple[][] = []
+  if (Array.isArray(doc.cancelledPaths)) {
+    for (const line of doc.cancelledPaths) {
+      if (!Array.isArray(line)) continue
+      const points: LatLngTuple[] = []
+      for (const pair of line) {
+        const point = readPair(pair)
+        if (point) points.push([point.lat, point.lng])
+      }
+      if (points.length >= 2) cancelledPaths.push(points)
+    }
+  }
   const booked: Record<string, string> = {}
   for (const [id, platform] of entries(doc.booked)) {
     if (typeof platform === 'string' && platform) booked[id] = platform
@@ -80,7 +94,7 @@ export function readServiceRoute(payload: unknown): ServiceRoute | null {
     const point = readPair(value)
     if (point) marks[id] = point
   }
-  return { path, complete: doc.complete !== false, booked, platforms, marks }
+  return { path, cancelledPaths, complete: doc.complete !== false, booked, platforms, marks }
 }
 
 /** The query service holds an unfinished request for about six seconds, so a retry only re-joins the same job. */
