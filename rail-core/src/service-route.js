@@ -21,11 +21,13 @@ import { withLilleEuropeVia } from "./eurostar.js";
 import { rsRailPath, rsRailRouterStamp } from "./rs-rail-router/path.js";
 
 /** Bumps every cache when the rail line is laid differently. */
-export const RAIL_ROUTE_REV = "28";
+export const RAIL_ROUTE_REV = "31";
 const ROUTE_CACHE_MS = 30 * 60 * 1000;
 const MAX_STOPS = 400;
 /** A platform further than this from its station pin belongs to another station. */
 const PLATFORM_APPLY_M = 800;
+/** The timing point either side of a pass platform is passed too, when it is within this distance. */
+const PASS_NEIGHBOUR_M = 5000;
 
 // ---------------------------------------------------------------- numbers
 
@@ -429,13 +431,32 @@ export function unbookedCallBearings(mapped) {
 
 export function platformRouteWaypoints(mapped, platformAt, roadsAt) {
   const vias = [];
-  for (const { stop, via } of railStops(mapped, platformAt, roadsAt)) {
-    // The line is drawn through the stations the service calls at, and only those. A pass or a junction between two
-    // calls is not a point to route through: the router finds its own way along the track between them.
-    if (!stop.calling) continue;
+  const push = (via) => {
     const prev = vias[vias.length - 1];
-    if (prev && Math.abs(prev.lat - via.lat) < 1e-6 && Math.abs(prev.lng - via.lng) < 1e-6) continue;
+    if (prev && Math.abs(prev.lat - via.lat) < 1e-6 && Math.abs(prev.lng - via.lng) < 1e-6) return;
     vias.push(via);
+  };
+  // The running order, with junctions, to find the timing points either side of a pass.
+  const running = mapped.filter((stop) => !stop.cancelled && placedOnTheMap(stop));
+  const asGate = (stop) => ({ lat: stop.lat, lng: stop.lng, loose: { lat: stop.lat, lng: stop.lng }, gate: true, edge: true, index: stop.index });
+  for (const { stop, via } of railStops(mapped, platformAt, roadsAt)) {
+    // The line is drawn through the stations the service calls at. A pass is routed through only when the feed books it
+    // a platform that was found, since that names the road the train takes. A pass with no platform, or a junction, is
+    // not a point: the router finds its own way.
+    const passesPlatform = stop.kind === "pass" && Boolean(stop.platform) && Boolean(platformAt?.[String(stop.index)]);
+    if (!stop.calling && !passesPlatform) continue;
+    if (stop.calling) {
+      push(via);
+      continue;
+    }
+    // A platform alone does not say which way the train runs through it, and a train cannot turn back there. The timing
+    // points just before and after it are passed too, so the line arrives and leaves on the booked road.
+    const at = running.findIndex((other) => other.index === stop.index);
+    const before = running[at - 1];
+    const after = running[at + 1];
+    if (before && !before.calling && haversineM(before, stop) <= PASS_NEIGHBOUR_M) push(asGate(before));
+    push({ ...via, pass: true });
+    if (after && !after.calling && haversineM(after, stop) <= PASS_NEIGHBOUR_M) push(asGate(after));
   }
   return vias;
 }
@@ -554,15 +575,60 @@ export async function requestRailRoute(points) {
 export async function platformRailRoute(vias, route) {
   if (vias.length < 2) return { path: null, complete: true };
   const onPlatform = (via) => via.lat !== via.loose.lat || via.lng !== via.loose.lng;
-  // A point to pass through, such as Lille Europe, is soft and not turned back at.
-  const pointOf = (via) => (via.gate ? [via.lat, via.lng, { gate: true }] : onPlatform(via) ? [via.lat, via.lng] : [via.lat, via.lng, { flex: true }]);
-  const path = await route(vias.map(pointOf));
-  if (path) return { path, complete: true };
-  const stations = await route(vias.map((via) => [via.loose.lat, via.loose.lng, via.gate ? { gate: true } : { flex: true }]));
+  // A point to pass through, such as Lille Europe, is soft and not turned back at. A pass on its booked platform is exact
+  // too, but the train does not stop there, so it is not turned back at.
+  const pointOf = (via) =>
+    via.gate ? [via.lat, via.lng, { gate: true }] : via.pass ? [via.lat, via.lng, { pass: true }] : onPlatform(via) ? [via.lat, via.lng] : [via.lat, via.lng, { flex: true }];
+  // The timing points beside a pass platform steer the train through it the right way, but a junction pin that sits off
+  // the track can leave no way through. So the line is asked for with them, then without them, then without the pass
+  // platforms either, and last by the stations alone.
+  const withoutEdges = vias.filter((via) => !via.edge);
+  const callsOnly = withoutEdges.filter((via) => !via.pass);
+  const tried = new Set();
+  for (const list of [vias, withoutEdges, callsOnly]) {
+    const key = list.map((via) => `${via.lat},${via.lng},${via.gate ? "g" : via.pass ? "p" : ""}`).join("|");
+    if (tried.has(key) || list.length < 2) continue;
+    tried.add(key);
+    const path = await route(list.map(pointOf));
+    if (path) return { path, complete: true };
+  }
+  const stations = await route(callsOnly.map((via) => [via.loose.lat, via.loose.lng, via.gate ? { gate: true } : { flex: true }]));
   return { path: stations, complete: true };
 }
 
 // --------------------------------------------------------------- drawing
+
+/**
+ * The part of a part-cancelled service that does not run: the cancelled calls at its start or end, drawn from the
+ * call next to them that does run. A cancelled call between two that run is not drawn, since the train goes through it.
+ * Each is a line along the track, or nothing when it cannot be drawn.
+ */
+export async function cancelledRunLines(mapped, platformAt, roadsAt, route) {
+  const calls = mapped.filter((stop) => stop.calling && placedOnTheMap(stop));
+  const lines = [];
+  for (let first = 0; first < calls.length; first++) {
+    if (!calls[first].cancelled) continue;
+    let last = first;
+    while (last + 1 < calls.length && calls[last + 1].cancelled) last++;
+    const before = first > 0 ? calls[first - 1] : null;
+    const after = last + 1 < calls.length ? calls[last + 1] : null;
+    if (before && after) {
+      first = last;
+      continue;
+    }
+    if (!before && !after) return [];
+    const low = (before ?? calls[first]).index;
+    const high = (after ?? calls[last]).index;
+    const range = mapped.filter((stop) => stop.index >= low && stop.index <= high).map((stop) => ({ ...stop, cancelled: false }));
+    const vias = platformRouteWaypoints(range, platformAt, roadsAt);
+    if (vias.length >= 2) {
+      const drawn = await platformRailRoute(vias, route);
+      if (drawn.path && drawn.path.length >= 2) lines.push(filletRailRoute(drawn.path));
+    }
+    first = last;
+  }
+  return lines;
+}
 
 /** A smooth line through every point of the route, so it curves like the track and stays on it. Sharp turns, a junction or a reversal, stay sharp. */
 export function filletRailRoute(path) {
@@ -638,7 +704,8 @@ const NO_ANSWER = { path: null, complete: false, booked: {}, platforms: {}, mark
  * The answer for one service.
  *
  * `path` is the line as `[lat, lng]` pairs, or null when no rail route came
- * back. `booked` is the platform a rule changed, by stop index. `platforms`
+ * back. `cancelledPaths` is the part that does not run, when the service is
+ * part cancelled: a line for each cancelled stretch at its start or end. `booked` is the platform a rule changed, by stop index. `platforms`
  * is where each booked platform sits, as `/api/platforms` writes it. `marks`
  * is the point each stop is routed through and `markers` where each stop's
  * dot is drawn. `complete` is false for a draft: the first line, before a
@@ -707,6 +774,7 @@ async function drawService(body, stops, options, cacheKey) {
   const offLine = new Set();
   const drawn = await platformRailRoute(vias, route);
   const path = drawn.path && drawn.path.length >= 2 ? filletRailRoute(drawn.path) : null;
+  const cancelledPaths = path ? await cancelledRunLines(mapped, platformAt, roadsAt, route) : [];
   const stopMarks = railStopMarks(mapped, platformAt, roadsAt, offLine);
   const marks = {};
   for (const [id, at] of Object.entries(stopMarks)) marks[id] = [at.lat, at.lng];
@@ -724,6 +792,7 @@ async function drawService(body, stops, options, cacheKey) {
   const answer = {
     path: path ? path.map(([lat, lng]) => [round6(lat), round6(lng)]) : null,
     complete: drawn.complete,
+    cancelledPaths: cancelledPaths.map((line) => line.map(([lat, lng]) => [round6(lat), round6(lng)])),
     booked,
     platforms: wire,
     marks,

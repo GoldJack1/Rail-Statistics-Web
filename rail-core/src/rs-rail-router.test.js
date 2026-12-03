@@ -5,6 +5,7 @@ import { addSides, buildRailGraph, decodeOpl, parseOplLine, parseOplTags } from 
 import { parseRsRailRouteRequest } from "./rs-rail-router/rs-rail-route.js";
 import { readFilters } from "./rs-rail-router/profile.js";
 import { RSRailRouter } from "./rs-rail-router/router.js";
+import { runsOnLeft } from "./rs-rail-router/sides.js";
 import { classifyWay, ELECTRIFIED, FLAG, parseSpeedKph } from "./rs-rail-router/way-attributes.js";
 
 // ── a small network, laid out in metres east (x) and north (y) of one place ─────────────────────────────
@@ -311,6 +312,18 @@ test("the side each track runs on is worked out from the tracks beside it", () =
   // A track on its own has no wrong side.
   const alone = new RailGraph(addSides(buildRailGraph([ways[0]], (id) => nodes.get(id))));
   assert.ok([...alone.sideFwd, ...alone.sideBwd].every((n) => n === 0));
+});
+
+test("only Great Britain is left-running: the continent has no wrong side", () => {
+  assert.ok(runsOnLeft(51.5, -0.12), "London");
+  assert.ok(runsOnLeft(51.13, 1.31), "Dover");
+  assert.ok(runsOnLeft(50.82, -0.14), "Brighton");
+  assert.ok(runsOnLeft(57.48, -4.22), "Inverness");
+  assert.ok(!runsOnLeft(50.73, 1.61), "Boulogne");
+  assert.ok(!runsOnLeft(50.96, 1.85), "Calais");
+  assert.ok(!runsOnLeft(50.63, 3.07), "Lille");
+  assert.ok(!runsOnLeft(50.85, 4.36), "Brussels");
+  assert.ok(!runsOnLeft(52.38, 4.9), "Amsterdam");
 });
 
 test("a train keeps to the left-hand track, crossing to it when a crossover lets it", () => {

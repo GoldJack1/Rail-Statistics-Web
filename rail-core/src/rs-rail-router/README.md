@@ -46,7 +46,7 @@ is a list of `[fromIndex, toIndex, value]` over the line's points.
 - Trains run on the left. When the graph is built, each edge is measured for how much of it, in each direction, is
   the right-hand track of a pair (another track close beside it on its left and none on its right). That part
   weighs three times as much, so a route crosses to the left-hand track at the first crossover it can. This is
-  applied to the whole graph, which is Great Britain. It steers the route and is not counted in the journey time.
+  applied to Great Britain only (`runsOnLeft` in `sides.js`): trains in the French, Belgian and Dutch part of the graph run on the right, so no track there is the wrong side. The side is stored in the graph, so rebuild it to pick up a change. It steers the route and is not counted in the journey time.
 - Siding, yard and freight-only track weigh several times more, so a route avoids it unless it must use it.
 - Filters close track. A stop that has no track fitting the filters within 300 m is an error, not moved.
 

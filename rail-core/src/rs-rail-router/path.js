@@ -5,7 +5,8 @@
  * Points are `[lat, lng]`, and may carry flags as a third item:
  *   `{ flex: true }`  a station's position with no platform known: the nearest track of a pair beside it will do.
  *   `{ gate }`        a junction the route only needs to pass: it is not a stop, so a train does not turn back there.
- * A point without flags is a platform or other exact spot. Every point but a gate may be turned back at, as a train
+ *   `{ pass }`        an exact platform the train runs through without stopping: placed like a platform, not turned back at.
+ * A point without flags is a platform or other exact spot. Every point but a gate or a pass may be turned back at, as a train
  * does at a terminus or where a service reverses.
  *
  * The line comes back as `[lat, lng]` points, or null when the stops cannot be joined. A stop in the middle that the
@@ -37,7 +38,7 @@ export function requestFor(points, { relaxed = false, soften = null } = {}) {
   return {
     points: points.map((p) => [p[0], p[1]]),
     modes: points.map((p, i) => (relaxed || soften?.has(i) || p[2]?.flex || p[2]?.gate ? "soft" : "hard")),
-    reverse: points.map((p) => !p[2]?.gate),
+    reverse: points.map((p) => !p[2]?.gate && !p[2]?.pass),
     profile: "train",
   };
 }

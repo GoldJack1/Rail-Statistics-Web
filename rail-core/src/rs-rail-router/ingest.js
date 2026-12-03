@@ -162,7 +162,7 @@ export function buildRailGraph(ways, nodeCoord, source = {}) {
 
 /**
  * The graph with each edge's running side added: how much of it, in each direction, is on the right-hand track of
- * a pair. Trains run on the left, so the router avoids that. This reads the whole graph, so it is done once, here.
+ * a pair. Trains run on the left in Great Britain (not on the continent), so the router avoids that there. This reads the whole graph, so it is done once, here.
  */
 export function addSides(data) {
   const { forward, backward } = computeSides(new RailGraph(data));

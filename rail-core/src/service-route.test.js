@@ -149,6 +149,71 @@ test("the line is routed only through the stations the service calls at", () => 
   assert.deepEqual(vias.map((via) => via.index), [0, 4]);
 });
 
+test("a pass the feed books a found platform is routed through, between the timing points either side of it", async () => {
+  const mapped = [
+    stop(0, 53.8, -1.5),
+    stop(1, 53.83, -1.485, { kind: "junction", calling: false }),
+    stop(2, 53.84, -1.48, { kind: "pass", calling: false, platform: "2" }),
+    stop(3, 53.85, -1.475, { kind: "junction", calling: false }),
+    stop(4, 53.86, -1.47, { kind: "pass", calling: false, platform: "1" }),
+    stop(5, 53.99, -1.4),
+  ];
+  // Only the pass whose platform was found is a point, with the junctions beside it so the train runs through the
+  // right way. The other pass has no platform found, and its neighbours are left to the router.
+  const vias = platformRouteWaypoints(mapped, { 2: { lat: 53.8401, lng: -1.4801 } }, {});
+  assert.deepEqual(vias.map((via) => via.index), [0, 1, 2, 3, 5]);
+  assert.deepEqual(vias.map((via) => Boolean(via.gate)), [false, true, false, true, false]);
+  assert.equal(vias[2].pass, true);
+  const asked = [];
+  await platformRailRoute(vias, async (points) => {
+    asked.push(points);
+    return points.map((p) => [p[0], p[1]]);
+  });
+  assert.deepEqual(asked[0][1][2], { gate: true });
+  assert.deepEqual(asked[0][2], [53.8401, -1.4801, { pass: true }]);
+});
+
+test("a part-cancelled service draws the cancelled start or end from the call that runs, not a cancelled call between two that run", async () => {
+  const stops = [
+    stop(0, 53.8, -1.5),
+    stop(1, 53.82, -1.49),
+    stop(2, 53.86, -1.47, { cancelled: true }),
+    stop(3, 53.9, -1.45, { cancelled: true }),
+  ];
+  const answer = await serviceRoute({ stops }, { platforms: async () => ({}), rules: [], route: async (points) => straight(points) });
+  assert.equal(answer.cancelledPaths.length, 1);
+  assert.deepEqual(answer.cancelledPaths[0][0], [53.82, -1.49]);
+  assert.deepEqual(answer.cancelledPaths[0].at(-1), [53.9, -1.45]);
+  const between = [
+    stop(0, 53.8, -1.5),
+    stop(1, 53.84, -1.48, { cancelled: true }),
+    stop(2, 53.9, -1.45),
+  ];
+  const skipped = await serviceRoute({ stops: between }, { platforms: async () => ({}), rules: [], route: async (points) => straight(points) });
+  assert.deepEqual(skipped.cancelledPaths, []);
+});
+
+test("when the junctions beside a pass platform leave no way through, the line is drawn without them, then without the pass", async () => {
+  const mapped = [
+    stop(0, 53.8, -1.5),
+    stop(1, 53.83, -1.485, { kind: "junction", calling: false }),
+    stop(2, 53.84, -1.48, { kind: "pass", calling: false, platform: "2" }),
+    stop(3, 53.85, -1.475, { kind: "junction", calling: false }),
+    stop(4, 53.9, -1.45),
+  ];
+  const vias = platformRouteWaypoints(mapped, { 2: { lat: 53.8401, lng: -1.4801 } }, {});
+  assert.equal(vias.length, 5);
+  const asked = [];
+  const answer = await platformRailRoute(vias, async (points) => {
+    asked.push(points.length);
+    return points.length === 3 ? points.map((p) => [p[0], p[1]]) : null;
+  });
+  assert.deepEqual(asked, [5, 3]);
+  assert.equal(answer.path.length, 3);
+  const none = await platformRailRoute(vias, async (points) => (points.length === 2 ? [[1, 1], [2, 2]] : null));
+  assert.equal(none.path.length, 2);
+});
+
 test("a service is routed through its calls alone, in one request", async () => {
   const stops = [
     stop(0, 53.8, -1.5),
