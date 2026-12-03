@@ -2,6 +2,7 @@
 
 import { useRouter, usePathname, useSearchParams, useParams } from 'next/navigation'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import DataLicenceAttribution from '@/components/darwin/DataLicenceAttribution'
 import { Funnel, MagnifyingGlass, PencilSimple, SlidersHorizontal } from '@phosphor-icons/react'
 
 import { useDepartures } from '@/hooks/useDepartures'
@@ -1459,12 +1460,7 @@ const DarwinDeparturesPage: React.FC<{ initialSnapshot?: DeparturesSnapshot | nu
                 )}
 
                 <footer className="dep-footer">
-                  <span>
-                    Live times and platforms come from the Network Rail Darwin Push Port.
-                    Signalling actuals come from Network Rail TRUST, where shown.
-                  </span>
-                  <span className="dep-footer-sep" aria-hidden="true">·</span>
-                  <span>Contains public sector information licensed under the Open Government Licence v3.0.</span>
+                  <DataLicenceAttribution />
                   <span className="dep-footer-sep" aria-hidden="true">·</span>
                   <span>Updated {new Date(data.updatedAt).toLocaleString('en-GB', { timeZone: 'Europe/London', hourCycle: 'h23', hour12: false })}</span>
                 </footer>

@@ -686,7 +686,7 @@ const UnitLookupPage: React.FC = () => {
 
             {data && (
               <p className="unit-muted darwin-details-source">
-                Source: Network Rail Darwin Push Port and PTAC feed.{' '}
+                
                 <DataLicenceAttribution />
               </p>
             )}

@@ -1,5 +1,6 @@
 'use client'
 
+import DataLicenceAttribution from '@/components/darwin/DataLicenceAttribution'
 import { useRouter, useSearchParams, useParams } from 'next/navigation'
 import React, { useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
@@ -797,10 +798,8 @@ const ServiceDetailPage: React.FC = () => {
         {data && (
           <footer className="svc-footer">
             <p>
-              Live times, platforms and the calling pattern come from the Network Rail Darwin Push Port.
-              Signalling actuals come from Network Rail TRUST, where shown.
+              <DataLicenceAttribution />
             </p>
-            <p>Contains public sector information licensed under the Open Government Licence v3.0.</p>
             <p>
               Map data ©{' '}
               <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
