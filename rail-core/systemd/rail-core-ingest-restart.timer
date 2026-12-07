@@ -1,0 +1,10 @@
+[Unit]
+Description=02:15 Europe/London rail-core ingest restart
+
+[Timer]
+# Before the 03:02 reference fetch. Releases Node heap. Day files are not touched.
+OnCalendar=*-*-* 02:15:00 Europe/London
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

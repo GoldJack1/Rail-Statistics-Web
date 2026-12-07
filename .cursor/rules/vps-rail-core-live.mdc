@@ -1,0 +1,18 @@
+---
+description: Rail-core on the London VPS is live for beta users. Be careful with any VPS change.
+alwaysApply: true
+---
+
+# Live VPS (rail-core)
+
+`ssh rail-core-lon` serves real beta users. Read-only checks (status, logs, disk, journal) are fine. Do not stop, restart, reboot, deploy, edit `.env`, change timers, or delete data unless the user explicitly asked for that exact change.
+
+One ingest writes `/home/darwin/rail-core/data`. Both query servers read it:
+
+- `:4001` `rail-core-query` is the live API (`api-raildata.railstatistics.co.uk`).
+- `:4002` `rail-core-query-dev` is the beta API (`api-dev.railstatistics.co.uk`). It is read-only, but it uses the same `DATA_DIR` as live. A bad write shows up on both.
+- `:4003` ingest is localhost only. Stopping it does not kill `:4001`, but live boards stop updating. Do not restart ingest as a side effect of a query change. `promote-query-dev.sh` must not restart ingest, kafka, or stomp.
+
+Quai (`127.0.0.1:5020`, Postgres `:5433`) is shared by both query servers. Leave the 03:02, 03:30, 04:00, and 06:30 timers running.
+
+Before a change that restarts a unit or rewrites files, say what will restart and what users will see, and wait for a yes.

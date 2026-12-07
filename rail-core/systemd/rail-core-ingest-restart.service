@@ -1,0 +1,7 @@
+[Unit]
+Description=Restart rail-core ingest to release heap
+After=rail-core-ingest.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart rail-core-ingest
