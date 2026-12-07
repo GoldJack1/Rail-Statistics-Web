@@ -61,8 +61,15 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
+/** Whether any day from `from` to `to` lies inside `min`..`max` (all yyyy-mm-dd). */
+function overlaps(from: string, to: string, min: string, max: string): boolean {
+  return to >= min && from <= max
+}
+
 export function BoardDatePicker({
   value,
+  min,
+  max,
   isDateEnabled,
   onChange,
 }: {
@@ -111,6 +118,15 @@ export function BoardDatePicker({
       ? String(yearCursor)
       : `${MONTHS[cursor.month - 1]} ${cursor.year}`
 
+  const canPage = (step: -1 | 1): boolean => {
+    if (mode === 'year') {
+      const start = decadeStart(yearCursor)
+      return step < 0 ? min < toIso(start, 1, 1) : max > toIso(start + 9, 12, 31)
+    }
+    if (mode === 'month') return step < 0 ? min < toIso(yearCursor, 1, 1) : max > toIso(yearCursor, 12, 31)
+    return step < 0 ? min < toIso(cursor.year, cursor.month, 1) : max > toIso(cursor.year, cursor.month, 31)
+  }
+
   const goPrevious = () => {
     if (mode === 'year') commit({ yearCursor: yearCursor - 10 }, 'back')
     else if (mode === 'month') commit({ yearCursor: yearCursor - 1 }, 'back')
@@ -142,6 +158,7 @@ export function BoardDatePicker({
           className="dep-date-picker__nav-side"
           ariaLabel="Previous"
           icon={<CaretLeft size={16} weight="bold" aria-hidden />}
+          disabled={!canPage(-1)}
           onClick={goPrevious}
         />
         <BUTBaseButton
@@ -165,6 +182,7 @@ export function BoardDatePicker({
           className="dep-date-picker__nav-side"
           ariaLabel="Next"
           icon={<CaretRight size={16} weight="bold" aria-hidden />}
+          disabled={!canPage(1)}
           onClick={goNext}
         />
       </div>
@@ -178,6 +196,8 @@ export function BoardDatePicker({
               snapshot={motion.from}
               includeWeekdays={motion.from.mode !== snap.mode}
               value={value}
+              min={min}
+              max={max}
               isDateEnabled={isDateEnabled}
               onCommit={commit}
               onChange={onChange}
@@ -192,6 +212,8 @@ export function BoardDatePicker({
             snapshot={snap}
             includeWeekdays={snap.mode === 'day' && !pagingDays}
             value={value}
+            min={min}
+            max={max}
             isDateEnabled={isDateEnabled}
             onCommit={commit}
             onChange={onChange}
@@ -216,6 +238,8 @@ function DatePickerLayer({
   snapshot,
   includeWeekdays,
   value,
+  min,
+  max,
   isDateEnabled,
   onCommit,
   onChange,
@@ -223,6 +247,8 @@ function DatePickerLayer({
   snapshot: DateSnapshot
   includeWeekdays: boolean
   value: string
+  min: string
+  max: string
   isDateEnabled: (iso: string) => boolean
   onCommit: (patch: Partial<DateSnapshot>, dir: SlideDirection) => void
   onChange: (iso: string) => void
@@ -241,6 +267,7 @@ function DatePickerLayer({
               instantAction
               colorVariant="primary"
               pressed={selected}
+              disabled={!overlaps(toIso(snapshot.yearCursor, month, 1), toIso(snapshot.yearCursor, month, 31), min, max)}
               ariaLabel={name}
               onClick={() => onCommit({ mode: 'day', cursor: { year: snapshot.yearCursor, month } }, 'back')}
             >
@@ -263,6 +290,7 @@ function DatePickerLayer({
             instantAction
             colorVariant="primary"
             pressed={snapshot.cursor.year === year}
+            disabled={!overlaps(toIso(year, 1, 1), toIso(year, 12, 31), min, max)}
             ariaLabel={String(year)}
             onClick={() => onCommit({ mode: 'month', yearCursor: year }, 'back')}
           >

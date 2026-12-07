@@ -926,10 +926,16 @@ const DarwinDeparturesPage: React.FC<{ initialSnapshot?: DeparturesSnapshot | nu
   }
 
   const availableHistoryDatesSet = useMemo(() => new Set(historyDates), [historyDates])
-  const minPickerDateIso = historyDates.length
-    ? [...historyDates].sort((a, b) => a.localeCompare(b))[0]
-    : addDaysIsoDate(todayIsoDate, -90)
-  const earliestBoardDate = minPickerDateIso < minLookbackDateIso ? minPickerDateIso : minLookbackDateIso
+  const sortedHistoryDates = useMemo(() => [...historyDates].sort((a, b) => a.localeCompare(b)), [historyDates])
+  // The calendar covers the days the server holds. Until that list arrives, fall back to yesterday onwards.
+  const earliestBoardDate = sortedHistoryDates[0] ?? minLookbackDateIso
+  const latestBoardDate = sortedHistoryDates[sortedHistoryDates.length - 1] ?? maxFutureDateIso
+
+  const isBoardDateEnabled = (dateValue: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) return false
+    if (sortedHistoryDates.length) return availableHistoryDatesSet.has(dateValue)
+    return dateValue >= earliestBoardDate && dateValue <= latestBoardDate
+  }
 
   const applyDateTimeFilter = (dateRaw = historyDateDraft, timeRaw = historyTimeDraft) => {
     const dateValue = dateRaw.trim()
@@ -944,13 +950,12 @@ const DarwinDeparturesPage: React.FC<{ initialSnapshot?: DeparturesSnapshot | nu
       setHistoryDateError('Choose a time.')
       return false
     }
-    if (dateValue > maxFutureDateIso) {
-      setHistoryDateError(`Future timetable view currently supports up to ${formatHeaderDate(maxFutureDateIso)}.`)
+    if (dateValue > latestBoardDate) {
+      setHistoryDateError(`Future timetable view currently supports up to ${formatHeaderDate(latestBoardDate)}.`)
       return false
     }
-    const lookbackOk = dateValue >= minLookbackDateIso
-    if (dateValue < todayIsoDate && !availableHistoryDatesSet.has(dateValue) && !lookbackOk) {
-      setHistoryDateError('That date is not available in historical snapshots.')
+    if (!isBoardDateEnabled(dateValue)) {
+      setHistoryDateError('No train data is held for that date.')
       return false
     }
     setHistoryDateError(null)
@@ -1028,13 +1033,6 @@ const DarwinDeparturesPage: React.FC<{ initialSnapshot?: DeparturesSnapshot | nu
 
   const markPickerDirty = () => {
     pickerDirtyRef.current = true
-  }
-
-  const isBoardDateEnabled = (dateValue: string) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) return false
-    if (dateValue > maxFutureDateIso || dateValue < earliestBoardDate) return false
-    if (dateValue < todayIsoDate && dateValue < minLookbackDateIso && !availableHistoryDatesSet.has(dateValue)) return false
-    return true
   }
 
   const resetToLiveNow = () => {
@@ -1248,7 +1246,7 @@ const DarwinDeparturesPage: React.FC<{ initialSnapshot?: DeparturesSnapshot | nu
       <BoardDatePicker
         value={historyDateDraft}
         min={earliestBoardDate}
-        max={maxFutureDateIso}
+        max={latestBoardDate}
         isDateEnabled={isBoardDateEnabled}
         onChange={(iso) => {
           markPickerDirty()
