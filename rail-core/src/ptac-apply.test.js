@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "path";
 import { openCatalog } from "./db.js";
-import { applyPtacUnit, consistFromOrigin, lookupConsist, lookupConsistsForUids, replayPtac, vehicleCountAtBoardCall } from "./ptac-apply.js";
+import { applyPtacUnit, consistFromOrigin, lookupConsist, lookupConsistsForServices, lookupConsistsForUids, replayPtac, vehicleCountAtBoardCall } from "./ptac-apply.js";
 import { parsePtacMessage } from "./parse-ptac.js";
 
 const SAMPLE_XML = `<?xml version="1.0"?>
@@ -238,4 +238,18 @@ test("vehicleCountAtBoardCall counts each vehicle of the units on the train once
   };
   assert.equal(vehicleCountAtBoardCall(row, { tiploc: "ABRDEEN", hhmm: "11:00", movement: "departure" }), 6);
   assert.equal(vehicleCountAtBoardCall({ json: "{}" }), null);
+});
+
+test("an allocation only counts on the date its train starts", () => {
+  const cat = openCatalog(mkdtempSync(join(tmpdir(), "consist-dates-")));
+  cat
+    .prepare(`INSERT INTO consists VALUES ('C32513', '2026-12-07', '14:00', '2S00', 'LEEDS', '["331002"]', '{}', 0)`)
+    .run();
+  assert.equal(lookupConsist(cat, { uid: "C32513", ssd: "2026-12-08" }), null);
+  assert.equal(lookupConsist(cat, { uid: "C32513", ssd: "2026-12-06" }), null);
+  const board = lookupConsistsForServices(cat, "2026-12-07", [
+    { rid: "20261208C32513", uid: "C32513" },
+    { rid: "20261207C32513", uid: "C32513" },
+  ]);
+  assert.deepEqual([...board.keys()], ["20261207C32513"]);
 });

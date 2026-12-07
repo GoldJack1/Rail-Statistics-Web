@@ -33,15 +33,25 @@ export function londonOffsetMinutes(date) {
   return Math.round((asUtc - date.getTime()) / 60000);
 }
 
-/** A London wall-clock time on calendar date ymd, including the BST/GMT offset. */
-export function londonInstant(ymd, hhmm) {
-  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(hhmm || "").trim());
-  if (!m || !/^\d{4}-\d{2}-\d{2}$/.test(String(ymd || ""))) return null;
-  const [y, mo, d] = String(ymd).split("-").map(Number);
+const FRACTION_SECONDS = { "¼": 15, "½": 30, "¾": 45 };
+
+/** A stored clock in any of its forms: "9:05", "14:59", "14:59:30" or a part minute such as "14:59½". */
+export function parseClock(value) {
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?|([¼½¾]))?$/.exec(String(value || "").trim());
+  if (!m) return null;
   const hh = Number(m[1]);
   const mm = Number(m[2]);
-  const ss = Number(m[3] || 0);
+  const ss = m[4] ? FRACTION_SECONDS[m[4]] : Number(m[3] || 0);
   if (hh > 23 || mm > 59 || ss > 59) return null;
+  return { hh, mm, ss };
+}
+
+/** A London wall-clock time on calendar date ymd, including the BST/GMT offset. */
+export function londonInstant(ymd, hhmm) {
+  const clock = parseClock(hhmm);
+  if (!clock || !/^\d{4}-\d{2}-\d{2}$/.test(String(ymd || ""))) return null;
+  const [y, mo, d] = String(ymd).split("-").map(Number);
+  const { hh, mm, ss } = clock;
   const utcGuess = new Date(Date.UTC(y, mo - 1, d, hh, mm, ss));
   return new Date(utcGuess.getTime() - londonOffsetMinutes(utcGuess) * 60_000);
 }

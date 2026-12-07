@@ -85,7 +85,8 @@ export async function railMiles(calls, locate, { draw = serviceRoute, toc = "" }
   const base = along[first];
   let lastCum = 0;
   return along.map((at, i) => {
-    if (at === null) return { leg_m: null, cum_m: i === 0 ? 0 : lastCum };
+    // A place that cannot be put on the line has no distance; repeating the one before would be a made-up figure.
+    if (at === null) return { leg_m: null, cum_m: i === 0 ? 0 : null };
     const cum = Math.max(at - base, lastCum);
     const leg = i === 0 || i <= first ? null : cum - lastCum;
     lastCum = cum;

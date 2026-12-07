@@ -71,3 +71,13 @@ test("a continental stop is placed from the Eurostar table, not the UK file", as
   assert.equal(asked.stops[1].lat, 48.8805227);
   assert.ok(got[1].cum_m > 400_000 && got[1].cum_m < 600_000, String(got[1].cum_m));
 });
+
+test("a point that cannot be placed has no mileage rather than the previous one", async () => {
+  const calls = [{ tiploc: "A" }, { tiploc: "SIGNAL", pass: true }, { tiploc: "C" }];
+  const where = { A: at(0), C: at(2) };
+  const got = await railMiles(calls, (c) => where[c.tiploc], { draw: async () => ({ path: line }) });
+  assert.equal(got[1].cum_m, null);
+  assert.equal(got[1].leg_m, null);
+  assert.ok(Math.abs(got[2].cum_m - 2226) < 5);
+  assert.ok(Math.abs(got[2].leg_m - 2226) < 5);
+});

@@ -183,8 +183,8 @@ export function parseCifLocation(rec, line) {
   const wtp = parseCifTime(line.slice(20, 25));
   const pta = parseCifPublicTime(line.slice(25, 29));
   const ptd = parseCifPublicTime(line.slice(29, 33));
-  const act = line.slice(41, 43).trim().toUpperCase();
-  const passing = act === "T" || Boolean(wtp && !wta && !wtd && !pta && !ptd);
+  // Activity "T" means the train stops for passengers, so only the times can say it is a pass.
+  const passing = Boolean(wtp && !wta && !wtd && !pta && !ptd);
   return {
     tiploc,
     suffix,
@@ -217,12 +217,12 @@ export function cifWeekdayIndex(ymd) {
   return js === 0 ? 6 : js - 1;
 }
 
-export function cifBsRunsOn(line, ymd) {
+export function cifBsRunsOn(line, ymd, { cancellations = false } = {}) {
   if (!line || line.slice(0, 2) !== "BS" || !/^\d{4}-\d{2}-\d{2}$/.test(ymd || "")) return false;
   const txn = line.slice(2, 3).toUpperCase();
   if (txn === "D") return false;
   const stp = (line[79] || "").toUpperCase();
-  if (stp === "C") return false;
+  if (stp === "C" && !cancellations) return false;
   const start = cifYymmdd(line.slice(9, 15));
   const end = cifYymmdd(line.slice(15, 21));
   const days = line.slice(21, 28);
@@ -239,6 +239,34 @@ export function cifStpRank(line) {
   if (stp === "N") return 2;
   if (stp === "P") return 1;
   return 0;
+}
+
+/**
+ * Which BS record applies to a UID on one date. A short-term cancellation or overlay replaces the
+ * permanent schedule outright; the importer must not merge the two.
+ */
+export function cifStpPrecedence(line) {
+  return String(line?.[79] || "").toUpperCase() === "C" ? 4 : cifStpRank(line);
+}
+
+/** Feed every BS line with its ordinal; `wins(ymd, uid, ordinal)` then says whether to import it. */
+export function createStpPicker(ymds) {
+  const days = new Map(ymds.map((ymd) => [ymd, new Map()]));
+  return {
+    add(line, ordinal) {
+      const uid = line.slice(3, 9).trim();
+      const rank = cifStpPrecedence(line);
+      for (const [ymd, best] of days) {
+        if (!cifBsRunsOn(line, ymd, { cancellations: true })) continue;
+        const held = best.get(uid);
+        if (!held || rank >= held.rank) best.set(uid, { rank, ordinal });
+      }
+    },
+    wins(ymd, uid, ordinal) {
+      const held = days.get(ymd)?.get(uid);
+      return Boolean(held) && held.ordinal === ordinal && held.rank < 4;
+    },
+  };
 }
 
 function cifTpl(loc) {

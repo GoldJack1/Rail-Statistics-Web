@@ -69,6 +69,7 @@ export function ServiceJourneyMap({
       mapped: [] as ReturnType<typeof journeyMapStops>,
       location: service.location,
       cancelled: service.cancelled,
+      neverRan: service.neverRan,
     },
     others: [] as Array<{
       title: string
@@ -76,6 +77,7 @@ export function ServiceJourneyMap({
       mapped: ReturnType<typeof journeyMapStops>
       location: ServiceDetail['location']
       cancelled: boolean
+      neverRan?: boolean
     }>,
   })
   const shellRef = useRef<HTMLDivElement>(null)
@@ -161,6 +163,7 @@ export function ServiceJourneyMap({
         mapped,
         location: service.location,
         cancelled: service.cancelled,
+        neverRan: service.neverRan,
       },
       others: branchTracks.flatMap((track) => {
         const branch = branches.find((svc) => svc.rid === track.rid)
@@ -171,6 +174,7 @@ export function ServiceJourneyMap({
           mapped: track.mapped,
           location: track.location,
           cancelled: branch.cancelled,
+          neverRan: branch.neverRan,
         }]
       }),
     }
@@ -234,7 +238,7 @@ export function ServiceJourneyMap({
       const next = rows.flatMap((row) => {
         if (!row.mapped.length) return []
         const raw = liveJourneyPosition(row.stops, row.mapped, row.location, now)
-        const banner = mapLocationBanner(row.stops, raw, { cancelled: row.cancelled })
+        const banner = mapLocationBanner(row.stops, raw, { cancelled: row.cancelled, neverRan: row.neverRan })
         if (!banner) return []
         return [{ ...banner, title: rows.length > 1 ? row.title : undefined }]
       })

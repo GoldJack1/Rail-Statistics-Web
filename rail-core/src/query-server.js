@@ -12,7 +12,7 @@ import { isPassengerHeadcode, trainClassDigit } from "./headcode.js";
 import { applyLiveToInferred, carryRunningLateness, collectReportedPasses, dropForeignTdActuals, dropPassesOffTheLeg, dropUnreportedPasses, insertModalStations, insertReportedPasses, overlayTdOnCalls, passengerStationCrs, reportsForService, retimeInferredPasses, scheduleSequences, settleUnreportedPasses, tiplocCoords } from "./query-enrich.js";
 import { assignTrackMiles, loadGtclGraph, warmTrackLookups } from "./gtcl-path.js";
 import { annotateStops, publicSchedule } from "./schedule-notes.js";
-import { buildStationBoard, collapseDuplicateBoardRows, liveClockFromCall } from "./board-build.js";
+import { buildStationBoard, collapseDuplicateBoardRows, freightNeverRan, liveClockFromCall, withoutFormation } from "./board-build.js";
 import { cancellationForCall, serviceCancellationFields } from "./service-cancel.js";
 import { reinstatementDonorUid } from "./reinstatement.js";
 import { maskCallsAsOf, parseAtParam } from "./replay-at.js";
@@ -29,7 +29,7 @@ import { listTracks, networkJson, saveTracks, trackOverridesStamp } from "./trac
 import { platformCoords } from "./quai-platforms.js";
 import { readPlatformRules, savePlatformFixes } from "./platform-rules.js";
 import { listMarkers, overrideGrid, overridesForSite, saveMarkers } from "./marker-overrides.js";
-import { serviceRoute } from "./service-route.js";
+import { routePool } from "./route-pool.js";
 import { railMiles } from "./service-miles.js";
 import { serveDrawing } from "./drawings-route.js";
 import { drawingsForTrain } from "./drawings-index.js";
@@ -523,6 +523,10 @@ async function computeLiveDepartures(crs, opts) {
     if (part.stationName) board.stationName = part.stationName;
     board.name = part.name || board.name;
   }
+  if (ymd > today) {
+    board.departures = (board.departures || []).map(withoutFormation);
+    board.arrivals = (board.arrivals || []).map(withoutFormation);
+  }
   if (historicalDate) {
     const rids = [...new Set([...(board.departures || []), ...(board.arrivals || [])].map((row) => row.rid).filter(Boolean))];
     const holes = ridsNeedHsp(ymd, rids);
@@ -636,36 +640,32 @@ function storedFormation(raw) {
 }
 
 function consistForService(ymd, svc, db = null) {
-  const days = [ymd, addCalendarDays(ymd, 1), addCalendarDays(ymd, -1)].filter(Boolean);
-  const seen = new Set();
+  // Only the allocation for the date this train starts; a neighbouring day is a different run.
+  const day = ssdFromRid(svc?.rid) || ymd;
   const donors = [{ uid: svc.uid, headcode: svc.headcode, fromOrigin: false }];
   if (db && svc?.rid) {
     const donor = reinstatementDonorUid(db, svc.rid);
     if (donor?.uid) donors.push({ ...donor, fromOrigin: true });
   }
   let origin = null;
-  for (const day of days) {
-    if (seen.has(day)) continue;
-    seen.add(day);
-    for (const donor of donors) {
-      const row = lookupConsist(catalog, { uid: donor.uid, ssd: day, headcode: donor.headcode });
-      let doc = consistDocument(row, svc.toc);
-      if (doc && donor.fromOrigin) {
-        if (!origin && db) {
-          origin = db
-            .prepare(
-              `SELECT tiploc, std, sta, wtd, wta FROM calls
-               WHERE rid = ? AND IFNULL(is_passing, 0) = 0 ORDER BY seq LIMIT 1`,
-            )
-            .get(svc.rid);
-        }
-        doc = consistFromOrigin(doc, {
-          tiploc: origin?.tiploc,
-          hhmm: origin?.std || origin?.sta || origin?.wtd || origin?.wta,
-        });
+  for (const donor of donors) {
+    const row = lookupConsist(catalog, { uid: donor.uid, ssd: day, headcode: donor.headcode });
+    let doc = consistDocument(row, svc.toc);
+    if (doc && donor.fromOrigin) {
+      if (!origin && db) {
+        origin = db
+          .prepare(
+            `SELECT tiploc, std, sta, wtd, wta FROM calls
+             WHERE rid = ? AND IFNULL(is_passing, 0) = 0 ORDER BY seq LIMIT 1`,
+          )
+          .get(svc.rid);
       }
-      if (doc) return doc;
+      doc = consistFromOrigin(doc, {
+        tiploc: origin?.tiploc,
+        hhmm: origin?.std || origin?.sta || origin?.wtd || origin?.wta,
+      });
     }
+    if (doc) return doc;
   }
   return null;
 }
@@ -940,7 +940,8 @@ async function computeServiceDetail(ymd, rid, atRaw, hop = 0) {
     peerDays,
     stationName,
   );
-  const consist = consistForService(ymd, svc, db);
+  const future = ymd > operatingDayYmd();
+  const consist = future ? null : consistForService(ymd, svc, db);
   const consistInferred = inferAssociationsFromConsist({ db, catalog, ymd, svc, consist, stationName });
   const inferredAssoc = enrichAssociationsFromDays(
     hydrateAssociations(
@@ -1044,7 +1045,8 @@ async function computeServiceDetail(ymd, rid, atRaw, hop = 0) {
         line: c.line,
       })),
       locate,
-      { toc: svc.toc },
+      // Drawn off this thread. A line not ready quickly leaves the miles as they are for this visit.
+      { toc: svc.toc, draw: (body) => routePool.draw(body, { withinMs: 3000 }) },
     );
     if (miles) calls = calls.map((c, i) => ({ ...c, leg_m: miles[i].leg_m, cum_m: miles[i].cum_m }));
   } catch (error) {
@@ -1124,8 +1126,8 @@ async function computeServiceDetail(ymd, rid, atRaw, hop = 0) {
       liveKind: clock.kind || "scheduled",
       cancelledAtStop: cancel.cancelledAtStop,
       cancelReasonAtStop: cancel.cancelReasonAtStop,
-      loadingPercentage: c.loading_percentage ?? null,
-      coachLoading: parseCoachLoading(c.coach_loading),
+      loadingPercentage: future ? null : (c.loading_percentage ?? null),
+      coachLoading: future ? parseCoachLoading(null) : parseCoachLoading(c.coach_loading),
       actualSource: c.actualSource,
       path: c.path,
       line: c.line,
@@ -1196,7 +1198,7 @@ async function computeServiceDetail(ymd, rid, atRaw, hop = 0) {
     trainId: svc.headcode,
     ssd: ymd,
     toc: svc.toc,
-    tocName: tocDisplayName(svc.toc, { originCrs: originStop?.crs || svc.origin_crs, destCrs: destStop?.crs || svc.destination_crs }) || svc.operator_name,
+    tocName: tocDisplayName(svc.toc, { originCrs: originStop?.crs || svc.origin_crs, destCrs: destStop?.crs || svc.destination_crs, freight: svc.service_type === "freight" || !isPassengerHeadcode(svc.headcode || svc.train_id) }) || svc.operator_name,
     trainCat: svc.category,
     trainClass: trainClassDigit(svc.headcode || svc.train_id),
     powerType: svc.power_type || null,
@@ -1212,9 +1214,19 @@ async function computeServiceDetail(ymd, rid, atRaw, hop = 0) {
     cancelled: cancelFields.cancelled,
     cancellation: cancelFields.cancellation,
     partiallyCancelled: cancelFields.partiallyCancelled,
+    neverRan: freightNeverRan({
+      ssd: ymd,
+      serviceType: svc.service_type,
+      headcode: svc.headcode || svc.train_id,
+      uid: svc.uid,
+      cancelled: cancelFields.cancelled,
+      calls,
+      databases: [db, ...adjacentServiceDatabases(ymd).map((day) => day.db)],
+      now: at ? londonInstant(ymd, at) || new Date() : new Date(),
+    }),
     delayReason: delayReasonObject(svc.delay_reason),
     reverseFormation: false,
-    formation: storedFormation(svc.formation),
+    formation: future ? null : storedFormation(svc.formation),
     consist,
     drawings: drawingsForTrain(svc.toc, consist),
     associations,
@@ -1521,7 +1533,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (url.pathname === "/api/service-route" && req.method === "POST") {
-      const drawn = await serviceRoute(await readJson(req, 256_000));
+      const drawn = await routePool.draw(await readJson(req, 256_000));
       if (!drawn) {
         json(res, 400, { error: "stops must be 2 to 400 placed timing points" });
         return;

@@ -117,7 +117,8 @@ export function parseDarwinPportXml(xml) {
   const uid = xml.match(/\buid="([^"]+)"/)?.[1] ?? null;
   const toc = normalizeToc(xml.match(/\btoc="([^"]+)"/)?.[1]);
   const trainId = xml.match(/\btrainId="([^"]+)"/)?.[1] ?? null;
-  const fullJourney = /<(?:ns\d*:)?(?:OR|DT)\b/i.test(xml);
+  // Empty and engineering trains have only operational ends (OPOR, OPDT); they are whole journeys too.
+  const fullJourney = /<(?:ns\d*:)?(?:OR|OPOR|DT|OPDT)\b/i.test(xml);
   // Darwin's reasons are numbers: the code is kept, and reason-codes.js gives its wording.
   const cancelCode = xml.match(/<(?:ns\d*:)?cancelReason\b[^>]*>\s*(\d{1,4})\s*<\/(?:ns\d*:)?cancelReason>/i)?.[1] ?? null;
   const lateCode = xml.match(/<(?:ns\d*:)?LateReason\b[^>]*>\s*(\d{1,4})\s*<\/(?:ns\d*:)?LateReason>/i)?.[1] ?? null;
@@ -301,25 +302,36 @@ function scalar(v) {
   return s === "[object Object]" ? null : v;
 }
 
+/** Two entries for one place are the same visit unless both are timed and no booked time agrees. */
+function sameVisit(a, b) {
+  const booked = (loc) => [loc.wta, loc.wtd, loc.wtp].filter(Boolean);
+  const first = booked(a);
+  const second = booked(b);
+  return !first.length || !second.length || first.some((time) => second.includes(time));
+}
+
 function mergeCallsByTiploc(locations) {
-  const map = new Map();
+  const visits = [];
+  const byTiploc = new Map();
   for (const loc of locations) {
     const key = loc.tiploc;
     if (!key) continue;
-    const prev = map.get(key);
+    const here = byTiploc.get(key) || [];
+    const prev = here.find((visit) => sameVisit(visit, loc));
     if (!prev) {
-      map.set(key, { ...loc });
+      const visit = { ...loc };
+      visits.push(visit);
+      byTiploc.set(key, [...here, visit]);
       continue;
     }
-    const merged = { ...prev };
+    const seq = Math.min(prev.seq, loc.seq);
     for (const [k, v] of Object.entries(loc)) {
-      if (v != null && v !== "" && v !== "[object Object]") merged[k] = v;
+      if (v != null && v !== "" && v !== "[object Object]") prev[k] = v;
     }
-    merged.seq = Math.min(prev.seq, loc.seq);
-    if (merged.sta || merged.std) merged.is_passing = 0;
-    map.set(key, merged);
+    prev.seq = seq;
+    if (prev.sta || prev.std) prev.is_passing = 0;
   }
-  return [...map.values()].sort((a, b) => a.seq - b.seq);
+  return visits.sort((a, b) => a.seq - b.seq);
 }
 
 function normalizeToc(value) {

@@ -54,15 +54,15 @@ export function planBash(db, nameOf, body) {
 }
 
 function addMinutes(hhmm, add) {
-  const [h, m] = String(hhmm).split(":").map(Number);
+  const [h, m] = String(hhmm).split(":").map((part) => parseInt(part, 10));
   let t = h * 60 + m + add;
   t = ((t % 1440) + 1440) % 1440;
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
 
 function diffMin(a, b) {
-  const pa = String(a).split(":").map(Number);
-  const pb = String(b).split(":").map(Number);
+  const pa = String(a).split(":").map((part) => parseInt(part, 10));
+  const pb = String(b).split(":").map((part) => parseInt(part, 10));
   let d = pb[0] * 60 + pb[1] - (pa[0] * 60 + pa[1]);
   if (d < 0) d += 1440;
   return d;

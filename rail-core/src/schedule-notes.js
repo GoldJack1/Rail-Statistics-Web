@@ -27,6 +27,27 @@ const CATEGORY = {
   DQ: "Civil Engineer",
   DT: "Mechanical & Electrical Engineer",
   DY: "Signal & Telecomms Engineer",
+  A0: "Coal",
+  E0: "Coal",
+  B0: "Coal and Nuclear",
+  B1: "Metals",
+  B4: "Stone and Aggregates",
+  B5: "Domestic and Industrial Waste",
+  B6: "Building Materials",
+  B7: "Petroleum Products",
+  H2: "Channel Tunnel Freight",
+  H3: "Channel Tunnel Intermodal",
+  H4: "Channel Tunnel Automotive",
+  H5: "Channel Tunnel Freight",
+  H6: "Channel Tunnel Freight",
+  H8: "Channel Tunnel Freight",
+  H9: "Channel Tunnel Freight",
+  J2: "Automotive Components",
+  J3: "Automotive Vehicles",
+  J4: "Edible Products",
+  J5: "Industrial Minerals",
+  J6: "Chemicals",
+  J8: "General Merchandise",
   ZB: "Light Locomotive",
   ZZ: "Light Locomotive",
 };
@@ -91,6 +112,14 @@ export function reservationsLabel(code) {
   return null;
 }
 
+/** CIF operating characteristics: the trains that are booked but only run when needed. */
+export function runsAsRequiredLabel(operating) {
+  const codes = String(operating || "").toUpperCase();
+  if (codes.includes("Q")) return "Runs as required";
+  if (codes.includes("Y")) return "Runs to terminals or yards as required";
+  return null;
+}
+
 export function formatRuns(daysRun, runsFrom, runsTo) {
   const days = daysRunLabel(daysRun);
   const from = formatCifDate(runsFrom);
@@ -106,9 +135,21 @@ function formatCifDate(ymd) {
   return `${m[3]}/${m[2]}/${m[1]}`;
 }
 
-function classList(timingLoad) {
+/** Diesel multiple units are mostly pathed by a letter, not a class number. */
+const DMU_LOAD_LETTERS = {
+  A: "141/142/143/144",
+  E: "158/168/170/172/175",
+  N: "165",
+  S: "150/153/155/156",
+  T: "165/166",
+  V: "220/221",
+  X: "159",
+};
+
+function classList(timingLoad, power) {
   const raw = String(timingLoad || "").trim().toUpperCase();
   if (!raw) return "";
+  if (power === "DMU" && DMU_LOAD_LETTERS[raw]) return DMU_LOAD_LETTERS[raw];
   const digits = raw.replace(/^0+/, "") || raw;
   if (CLASS_GROUPS[digits]) return CLASS_GROUPS[digits];
   return /^\d{3}$/.test(digits) ? digits : "";
@@ -141,9 +182,11 @@ export function pathedAsLabel({ powerType, timingLoad, speed } = {}) {
     const body = `Pathed as ${HAULED_TRACTION[power]} locomotive-hauled, ${tonnes} tonnes`;
     return mph ? `${body} at ${mph}mph` : body;
   }
-  const classes = classList(timingLoad);
+  const classes = classList(timingLoad, power);
   if (!power && !classes) return null;
-  const traction = power === "EMU" ? "on electric" : power;
+  // A hauled path with no booked tonnage (often a locomotive on its own) must not read as "D" or "E".
+  const hauled = HAULED_TRACTION[power];
+  const traction = hauled ? `${hauled} locomotive` : power === "EMU" && classes ? "on electric" : power;
   const classPart = classes ? `Class ${classes}` : "";
   const body = ["Pathed as", classPart, traction].filter(Boolean).join(" ");
   return mph ? `${body} at ${mph}mph` : body;
@@ -280,6 +323,7 @@ export function publicSchedule({ svc, profile, units, trust }) {
     seatingLabel: seatingLabel(stored.seating),
     reservations: stored.reservations || null,
     reservationsLabel: reservationsLabel(stored.reservations),
+    runsAsRequiredLabel: runsAsRequiredLabel(stored.operating),
     trustId: trust?.train_id || null,
     activatedAt: formatActivated(trust?.activated_at),
     units: stock,

@@ -13,7 +13,7 @@ import { createGunzip } from "node:zlib";
 import { adoptUidOntoRid, openCatalog, openDayDb, refreshServiceJourney, upsertCall, upsertService } from "./db.js";
 import { parseCifAa, upsertAssociation } from "./associations.js";
 import {
-  cifBsRunsOn,
+  createStpPicker,
   cifImportDayYmds,
   longRangeAheadDays,
   parseCifBxAtoc,
@@ -36,6 +36,8 @@ if (!startYmd) {
 
 const ahead = longRangeAheadDays(process.argv[4] ?? process.env.TT_CIF_AHEAD_DAYS);
 const DATA_DIR = process.env.DATA_DIR ?? "./data";
+// TT_OUT_DIR builds the day files somewhere else (refresh-future-timetable.js), using the live catalog.
+const OUT_DIR = process.env.TT_OUT_DIR || DATA_DIR;
 const catalog = openCatalog(DATA_DIR);
 const crsStmt = catalog.prepare(`SELECT crs FROM tiploc WHERE tiploc = ?`);
 const nameByCrs = catalog.prepare(`SELECT name FROM tiploc WHERE crs = ? LIMIT 1`);
@@ -172,6 +174,12 @@ async function importBatch(days) {
     );
     day.db.exec("BEGIN");
   }
+  const stp = createStpPicker(days.map((day) => day.ymd));
+  let ordinal = 0;
+  for await (const line of openCifLines(file)) {
+    if (line.startsWith("BS")) stp.add(line, ordinal++);
+  }
+  ordinal = 0;
   let currents = [];
   try {
     for await (const line of openCifLines(file)) {
@@ -185,7 +193,9 @@ async function importBatch(days) {
       }
       if (rec === "BS") {
         flush(currents);
-        currents = days.filter((day) => cifBsRunsOn(line, day.ymd)).map((day) => makeCurrent(day, line));
+        const uid = line.slice(3, 9).trim();
+        const mine = ordinal++;
+        currents = days.filter((day) => stp.wins(day.ymd, uid, mine)).map((day) => makeCurrent(day, line));
         continue;
       }
       if (!currents.length) continue;
@@ -226,6 +236,22 @@ async function importBatch(days) {
   }
 }
 
+/**
+ * upsertCall looks a stop up by train and place and compiles the same statements every time.
+ * Reuse them, and on a scratch build add the index that lookup needs (it otherwise scans the place).
+ */
+function tuneForImport(db) {
+  if (OUT_DIR !== DATA_DIR) db.exec("CREATE INDEX IF NOT EXISTS idx_calls_rid_tiploc ON calls (rid, tiploc)");
+  const prepare = db.prepare.bind(db);
+  const cache = new Map();
+  db.prepare = (sql) => {
+    let statement = cache.get(sql);
+    if (!statement) cache.set(sql, (statement = prepare(sql)));
+    return statement;
+  };
+  return db;
+}
+
 const skipToday = operatingDayYmd();
 const ymds = cifImportDayYmds(startYmd, ahead, skipToday);
 console.log(
@@ -236,7 +262,7 @@ for (let offset = 0; offset < ymds.length; offset += TT_IMPORT_BATCH_DAYS) {
   const days = batchYmds.map((ymd) => ({
     ymd,
     compact: ymd.replace(/-/g, ""),
-    db: openDayDb(DATA_DIR, ymd),
+    db: tuneForImport(openDayDb(OUT_DIR, ymd)),
     nSvc: 0,
     nCall: 0,
     uidStmt: null,

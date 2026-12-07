@@ -163,8 +163,8 @@ test("TRUST does not glue two different 2N57s together", () => {
   const cat = openCatalog(dir);
   cat.prepare(`INSERT INTO corpus (stanox, tiploc, crs, name) VALUES (?, ?, ?, ?)`).run("23547", "BRKNHDN", "BKN", "Birkenhead North");
   for (const s of [
-    ["nt1", "P24061", "NT", "Rochdale", "Clitheroe", "RCHDALE", "RCD"],
-    ["me1", "G77547", "ME", "New Brighton", "Wirral", "BRKNHDN", "BKN"],
+    ["202609300000001", "P24061", "NT", "Rochdale", "Clitheroe", "RCHDALE", "RCD"],
+    ["202609300000002", "G77547", "ME", "New Brighton", "Wirral", "BRKNHDN", "BKN"],
   ]) {
     db.prepare(
       `INSERT INTO services (rid, uid, train_id, rs_id, toc, operator_name, origin_crs, origin_name,
@@ -185,8 +185,8 @@ test("TRUST does not glue two different 2N57s together", () => {
       header: { msg_type: "0003" },
       body: {
         event_type: "DEPARTURE",
-        train_id: "482N57MZ30",
-        toc_id: "48",
+        train_id: "642N57MZ30",
+        toc_id: "64",
         loc_stanox: "23547",
         actual_timestamp: "1790802300000",
       },
@@ -195,8 +195,8 @@ test("TRUST does not glue two different 2N57s together", () => {
     { overlayCalls: true },
   );
   const day = openDayDb(dir, "2026-09-30");
-  assert.equal(day.prepare(`SELECT COUNT(*) n FROM calls WHERE rid='nt1'`).get().n, 1);
-  const me = day.prepare(`SELECT atd, actual_source FROM calls WHERE rid='me1' AND tiploc='BRKNHDN'`).get();
+  assert.equal(day.prepare(`SELECT COUNT(*) n FROM calls WHERE rid='202609300000001'`).get().n, 1);
+  const me = day.prepare(`SELECT atd, actual_source FROM calls WHERE rid='202609300000002' AND tiploc='BRKNHDN'`).get();
   assert.equal(me.actual_source, "trust");
   assert.ok(me.atd);
   day.close();
@@ -212,11 +212,11 @@ test("TRUST overlays call actuals on the live day", () => {
     `INSERT INTO services (rid, uid, train_id, rs_id, toc, operator_name, origin_crs, origin_name,
       destination_crs, destination_name, via, service_type, cancelled, cancel_reason, delay_reason,
       is_charter, category, headcode, updated_at)
-     VALUES ('me1', 'G77547', '2N57', NULL, 'ME', 'ME', NULL, 'New Brighton', NULL, 'Wirral', NULL, 'passenger', 0, NULL, NULL, 0, NULL, '2N57', 1)`,
+     VALUES ('202609300000002', 'G77547', '2N57', NULL, 'ME', 'ME', NULL, 'New Brighton', NULL, 'Wirral', NULL, 'passenger', 0, NULL, NULL, 0, NULL, '2N57', 1)`,
   ).run();
   db.prepare(
     `INSERT INTO calls (rid, tiploc, crs, seq, is_passing, cancelled, sta, std, live_kind, actual_source, updated_at)
-     VALUES ('me1', 'BRKNHDN', 'BKN', 0, 0, 0, NULL, '21:52', 'scheduled', NULL, 1)`,
+     VALUES ('202609300000002', 'BRKNHDN', 'BKN', 0, 0, 0, NULL, '21:52', 'scheduled', NULL, 1)`,
   ).run();
   db.close();
   cat.close();
@@ -226,8 +226,8 @@ test("TRUST overlays call actuals on the live day", () => {
       header: { msg_type: "0003" },
       body: {
         event_type: "DEPARTURE",
-        train_id: "482N57MZ30",
-        toc_id: "48",
+        train_id: "642N57MZ30",
+        toc_id: "64",
         loc_stanox: "23547",
         actual_timestamp: "1790802300000",
       },
@@ -235,7 +235,7 @@ test("TRUST overlays call actuals on the live day", () => {
     ymd,
   );
   const day = openDayDb(dir, ymd);
-  const me = day.prepare(`SELECT atd, actual_source FROM calls WHERE rid='me1' AND tiploc='BRKNHDN'`).get();
+  const me = day.prepare(`SELECT atd, actual_source FROM calls WHERE rid='202609300000002' AND tiploc='BRKNHDN'`).get();
   assert.equal(me.actual_source, "trust");
   assert.ok(me.atd);
   assert.ok(day.prepare(`SELECT json FROM trust_events LIMIT 1`).get()?.json);

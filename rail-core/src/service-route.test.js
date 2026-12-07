@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyPlatformRules, platformRailRoute, platformRouteWaypoints, readStops, serviceRoute, unbookedCallBearings } from "./service-route.js";
+import { applyPlatformRules, followBookedPoints, platformRailRoute, platformRouteWaypoints, readStops, serviceRoute, unbookedCallBearings } from "./service-route.js";
 
 const stop = (index, lat, lng, more = {}) => ({
   index, lat, lng, tpl: `T${index}`, crs: null, calling: true, kind: "stop", cancelled: false, platform: null, path: null, line: null, ...more,
@@ -244,4 +244,19 @@ test("a service cancelled outright keeps its planned stops, and only a stop canc
   assert.deepEqual(whole.map((s) => s.cancelled), [false, false]);
   const partly = readStops({ stops: [stop(0, 54, -1), cancelled(1, 54.1, -1)] });
   assert.deepEqual(partly.map((s) => s.cancelled), [false, true]);
+});
+
+test("a line that misses a booked junction is asked for again through it", async () => {
+  const at = (index, lat, lng, calling) => ({ index, lat, lng, tpl: `T${index}`, calling, kind: calling ? "stop" : "junction", cancelled: false });
+  const mapped = [at(0, 53.0, -1.0, true), at(1, 53.05, -0.9, false), at(2, 53.1, -1.0, true)];
+  const vias = [0, 2].map((i) => ({ ...mapped[i], loose: { lat: mapped[i].lat, lng: mapped[i].lng } }));
+  const direct = [[53.0, -1.0], [53.1, -1.0]];
+  const route = async (points) => points.map(([lat, lng]) => [lat, lng]);
+  assert.deepEqual(await followBookedPoints(mapped, vias, direct, route), [[53.0, -1.0], [53.05, -0.9], [53.1, -1.0]]);
+  // A way round far longer than the timetabled one is not used.
+  const longWay = async () => [[53.0, -1.0], [53.05, -0.9], [54.0, -0.9], [53.1, -1.0]];
+  assert.deepEqual(await followBookedPoints(mapped, vias, direct, longWay), direct);
+  // A line that already passes the junction is left alone.
+  const near = [[53.0, -1.0], [53.05, -0.901], [53.1, -1.0]];
+  assert.equal(await followBookedPoints(mapped, vias, near, () => assert.fail("not asked again")), near);
 });

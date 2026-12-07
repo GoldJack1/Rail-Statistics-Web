@@ -177,6 +177,9 @@ function buildStatus(row: DepartureRow, detailedInfo: boolean, pastTimes: boolea
   if (row.cancelled) {
     return { tone: 'cancelled', label: 'Cancelled', mode, lateMins: null }
   }
+  if (row.neverRan) {
+    return { tone: 'cancelled', label: 'Freight Service never ran', mode, lateMins: null }
+  }
 
   const isActual = row.liveKind === 'actual' || row.liveKind === 'actual-arr'
   if (isActual) {

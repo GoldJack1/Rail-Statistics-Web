@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keepBoardRow, computeDelayMinutes, classifyServiceType, collapseDuplicateBoardRows } from "./board-build.js";
+import { keepBoardRow, computeDelayMinutes, classifyServiceType, freightNeverRan, collapseDuplicateBoardRows, withoutFormation, anchorTime } from "./board-build.js";
 
 test("live CIS drops actuals after 30s hold", () => {
   const scheduledAt = new Date("2026-09-30T12:00:00+01:00");
@@ -269,4 +269,43 @@ test("departure movement keeps actual-arr while at platform", async () => {
     liveClockFromCall({ ata: "17:13", atd: "17:15", etd: "17:13" }, "departure"),
     { time: "17:15", kind: "actual" },
   );
+});
+
+test("a future board says nothing about the train's formation", () => {
+  const row = withoutFormation({ rid: "20261208C32513", toc: "NT", platform: "9", unitIds: ["331002"], trainLength: 6, hasConsist: true });
+  assert.equal(row.unitIds, null);
+  assert.equal(row.trainLength, null);
+  assert.equal(row.hasConsist, false);
+  assert.equal(row.platform, "9");
+});
+
+test("a half-minute working time still places the train on the board", () => {
+  assert.equal(anchorTime("14:59½", "2026-12-15").toISOString(), "2026-12-15T14:59:30.000Z");
+});
+
+test("freight B categories are not rail replacement buses", () => {
+  for (const trainCat of ["B0", "B1", "B4", "B5", "B6", "B7"]) {
+    assert.equal(classifyServiceType({ trainCat, isPassenger: false, trainId: "6D69" }), "freight", trainCat);
+    assert.equal(classifyServiceType({ trainCat, isPassenger: false, trainId: "0D69" }), "freight", trainCat);
+  }
+  assert.equal(classifyServiceType({ trainCat: "BR", isPassenger: true, trainId: "0B00" }), "rail-replacement");
+  assert.equal(classifyServiceType({ trainCat: "BS", isPassenger: true, trainId: "0B00" }), "rail-replacement");
+});
+
+test("a freight train that was never activated is said to have never ran", () => {
+  const at = (hm) => new Date(`2026-12-07T${hm}:00Z`);
+  const db = (rows, moved) => ({ prepare: () => ({ all: () => rows, get: () => moved }) });
+  const other = { uid: "H00001", train_id: "516D01MA07", activated_at: at("18:00").getTime() };
+  const own = { uid: "H03036", train_id: "516D69MB07", activated_at: at("17:40").getTime() };
+  const train = { ssd: "2026-12-07", serviceType: "freight", headcode: "6D69", uid: "H03036", cancelled: false, calls: [{ wtd: "18:38" }, { wta: "20:36" }] };
+  const quiet = { ...train, databases: [db([other])] };
+  assert.equal(freightNeverRan({ ...quiet, now: at("19:00") }), false, "still time to be activated");
+  assert.equal(freightNeverRan({ ...quiet, now: at("20:30") }), true);
+  assert.equal(freightNeverRan({ ...quiet, cancelled: true, now: at("20:30") }), false);
+  assert.equal(freightNeverRan({ ...quiet, serviceType: "passenger", now: at("20:30") }), false);
+  assert.equal(freightNeverRan({ ...quiet, calls: [{ wtd: "18:38", atd: "18:40" }, { wta: "20:36" }], now: at("20:30") }), false);
+  assert.equal(freightNeverRan({ ...train, databases: [db([])], now: at("20:30") }), false, "feed silent");
+  assert.equal(freightNeverRan({ ...train, databases: [db([own])], now: at("20:30") }), false, "activated, may be running");
+  assert.equal(freightNeverRan({ ...train, databases: [db([own])], now: at("23:50") }), true, "activated, never heard from");
+  assert.equal(freightNeverRan({ ...train, databases: [db([own]), db([], { 1: 1 })], now: at("23:50") }), false, "movement kept on another day");
 });

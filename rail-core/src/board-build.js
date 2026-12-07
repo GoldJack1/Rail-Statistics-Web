@@ -7,12 +7,11 @@ import { platformText } from "./db.js";
 import { tocDisplayName } from "./toc-names.js";
 import { tidyStationName } from "./tiploc-names.js";
 import { drawingsForTrain } from "./drawings-index.js";
-import { addCalendarDays } from "./calendar-day.js";
 import { callScheduledMinutes, dropCifTailAfterPublicTerminus, isPublicPassengerCall, isWorkingPass, recoverBookedPublic, sortCallsByJourneyTime } from "./journey-order.js";
 import { isPassengerHeadcode } from "./headcode.js";
 import { maskCallAsOf, maskCallsAsOf, maskTrustOverlay, maskTrustOverlayCalls } from "./replay-at.js";
 import { computeServiceLocation, locationIsFresh } from "./location.js";
-import { lookupConsistsForUids, unitIdsAtBoardCall, unitLocosAtBoardCall, vehicleCountAtBoardCall } from "./ptac-apply.js";
+import { lookupConsistsForServices, unitIdsAtBoardCall, unitLocosAtBoardCall, vehicleCountAtBoardCall } from "./ptac-apply.js";
 import { reinstatementDonorUid } from "./reinstatement.js";
 import {
   associationsForRid,
@@ -23,7 +22,7 @@ import {
   inferAssociationsFromConsist,
   mergeAssociations,
 } from "./associations.js";
-import { callOnBoardDate, isOvernightSleeperJourney, londonInstant, ridVisibleOnBoard } from "./calendar-day.js";
+import { callOnBoardDate, isOvernightSleeperJourney, londonInstant, parseClock, ridVisibleOnBoard } from "./calendar-day.js";
 import { cancellationReason } from "./service-cancel.js";
 
 const UK_RAIL_ROLLOVER_MINUTES = 2 * 60;
@@ -31,21 +30,12 @@ const LIVE_ACTUAL_HOLD_MS = 30_000;
 const LIVE_UNACTUALED_LOOKBACK_MS = 5 * 60_000;
 
 export function anchorTime(hhmm, ssd) {
-  if (!hhmm) return null;
-  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(hhmm);
-  if (!m) return null;
-  const [, h, mn, s] = m;
-  return londonInstant(ssd, `${h.padStart(2, "0")}:${mn}:${s || "00"}`);
+  return londonInstant(ssd, hhmm);
 }
 
 function scheduledMinutesFromMidnight(hhmm) {
-  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(hhmm || "").trim());
-  if (!m) return null;
-  const hh = Number(m[1]);
-  const mm = Number(m[2]);
-  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return null;
-  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
-  return hh * 60 + mm;
+  const clock = parseClock(hhmm);
+  return clock ? clock.hh * 60 + clock.mm : null;
 }
 
 export function adjustScheduledInstantForRailwayOvernight(scheduledAt, scheduledTime, railwayOvernight = true) {
@@ -151,6 +141,23 @@ function preferBoardRow(a, b) {
 }
 
 /** Same headcode, within 2 minutes — Darwin next-day RID next to today's live row. */
+/** A board for a date after today: which train will turn up is not known yet. */
+export function withoutFormation(row) {
+  return {
+    ...row,
+    unitIds: null,
+    unitLocos: null,
+    trainLength: null,
+    drawings: drawingsForTrain(row.toc, null),
+    formation: null,
+    hasConsist: false,
+    hasFormation: false,
+    reverseFormation: false,
+    loadingPercentage: null,
+    coachLoading: null,
+  };
+}
+
 export function collapseDuplicateBoardRows(rows) {
   const out = [];
   for (const row of rows || []) {
@@ -173,16 +180,81 @@ export function computeDelayMinutes(scheduledTime, liveTime, liveKind) {
   return diff;
 }
 
+/** A freight train is normally activated before it is due out. This long after, it is not going to run. */
+const NOT_ACTIVATED_AFTER_MS = 90 * 60_000;
+/** An activated train that has still reported nothing this long after it was due to arrive did not run. */
+const NO_REPORT_AFTER_MS = 3 * 3600_000;
+const activationsByDb = new WeakMap();
+
+/** The train ids TRUST has activated, by uid and day of the month, and when. Kept for a minute. */
+function activations(db) {
+  const kept = activationsByDb.get(db);
+  if (kept && Date.now() - kept.at < 60_000) return kept;
+  const trains = new Map();
+  const times = [];
+  try {
+    for (const row of db.prepare(`SELECT uid, train_id, activated_at FROM trust_trains`).all()) {
+      times.push(Number(row.activated_at));
+      if (!row.uid) continue;
+      const key = `${String(row.uid).trim().toUpperCase()}|${String(row.train_id).slice(-2)}`;
+      trains.set(key, [...(trains.get(key) || []), String(row.train_id)]);
+    }
+  } catch {
+    // A day with no TRUST table says nothing either way.
+  }
+  const next = { at: Date.now(), trains, times };
+  activationsByDb.set(db, next);
+  return next;
+}
+
+/** A movement TRUST reported for the train, whichever day's file it was kept in. */
+function reportedMoving(db, trainId) {
+  try {
+    return Boolean(db.prepare(`SELECT 1 FROM trust_events WHERE train_id = ? AND event_type IN ('ARRIVAL', 'DEPARTURE') LIMIT 1`).get(trainId));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True for a freight train that was booked and never ran: no movement was ever reported, and either TRUST did not
+ * activate it by well after it was due out, or it did and nothing was heard long after it was due to arrive. Nothing
+ * is claimed when the TRUST feed itself was silent around the departure.
+ */
+export function freightNeverRan({ ssd, serviceType, headcode, uid, cancelled, calls, databases, now = new Date() }) {
+  if (cancelled || serviceType !== "freight" || !uid || !ssd) return false;
+  if (!/^[04678]/.test(String(headcode || ""))) return false;
+  if (!calls?.length || calls.some((call) => call.ata || call.atd || call.atp)) return false;
+  const first = calls[0];
+  const last = calls[calls.length - 1];
+  const instant = (clock) => (clock ? anchorTime(String(clock).slice(0, 5), ssd) : null);
+  const start = instant(first.wtd || first.std || first.wtp);
+  let end = instant(last.wta || last.sta || last.wtp || last.wtd);
+  if (!start || !end) return false;
+  if (end < start) end = new Date(end.getTime() + 24 * 3600_000);
+  if (now - start < NOT_ACTIVATED_AFTER_MS) return false;
+  const files = (databases || []).filter(Boolean);
+  const seen = files.map(activations);
+  const feedUp = seen.some((day) => day.times.some((t) => t >= start - 3600_000 && t <= start.getTime() + NOT_ACTIVATED_AFTER_MS));
+  if (!feedUp) return false;
+  const key = `${String(uid).trim().toUpperCase()}|${String(ssd).slice(8, 10)}`;
+  const ids = seen.flatMap((day) => day.trains.get(key) || []);
+  if (!ids.length) return true;
+  if (files.some((db) => ids.some((id) => reportedMoving(db, id)))) return false;
+  return now - end >= NO_REPORT_AFTER_MS;
+}
+
 export function classifyServiceType({ trainCat, isPassenger, trainId, originName, destinationName }) {
   const cat = String(trainCat || "").toUpperCase();
   const headcodeClass = String(trainId || "").charAt(0);
   const replacementHints = ["rail replacement", "replacement bus", "bus replacement", "bus service"];
   const endpoints = `${originName || ""} ${destinationName || ""}`.toLowerCase();
   if (replacementHints.some((hint) => endpoints.includes(hint))) return "rail-replacement";
-  if (cat === "BR" || cat === "BS" || cat.startsWith("B")) return "rail-replacement";
+  // Only BR and BS are buses; B0 to B9 are freight (coal, metals, stone).
+  if (cat === "BR" || cat === "BS") return "rail-replacement";
   if (["4", "6", "7", "8"].includes(headcodeClass)) return "freight";
   if (isPassenger) return "passenger";
-  if (cat.startsWith("E") || cat.startsWith("F") || cat.startsWith("H") || cat.startsWith("J") || cat.startsWith("M")) {
+  if (/^B\d$/.test(cat) || cat.startsWith("E") || cat.startsWith("F") || cat.startsWith("H") || cat.startsWith("J") || cat.startsWith("M")) {
     return "freight";
   }
   return "other";
@@ -284,7 +356,6 @@ export function buildStationBoard({
   cisMode = false,
   fullDay = false,
   boardDate = null,
-  consistByUid = null,
   catalog = null,
   peerDatabases = null,
 }) {
@@ -340,31 +411,20 @@ export function buildStationBoard({
     });
   });
 
-  if (!consistByUid && catalog) {
-    consistByUid = lookupConsistsForUids(
-      catalog,
-      ymd,
-      rows.map((r) => r.uid),
-    );
-  }
-  // A consist can be filed under the day either side of the service's (the service detail already looks there).
-  if (consistByUid && catalog) {
-    for (const adjacent of [addCalendarDays(ymd, 1), addCalendarDays(ymd, -1)]) {
-      const missing = rows.map((r) => String(r.uid || "").toUpperCase()).filter((u) => u && !consistByUid.has(u));
-      if (!adjacent || !missing.length) break;
-      for (const [uid, row] of lookupConsistsForUids(catalog, adjacent, missing)) {
-        if (!consistByUid.has(uid)) consistByUid.set(uid, row);
-      }
-    }
-  }
-  if (consistByUid && catalog) {
+  const consistByRid = catalog
+    ? lookupConsistsForServices(
+        catalog,
+        ymd,
+        rows.map((r) => ({ rid: r.s_rid, uid: r.uid })),
+      )
+    : new Map();
+  if (catalog) {
     for (const raw of rows) {
-      const uid = String(raw.uid || "").toUpperCase();
-      if (!uid || consistByUid.has(uid)) continue;
+      if (consistByRid.has(raw.s_rid)) continue;
       const donor = reinstatementDonorUid(db, raw.s_rid);
       if (!donor?.uid) continue;
-      const borrowed = lookupConsistsForUids(catalog, ymd, [donor.uid]).get(String(donor.uid).toUpperCase());
-      if (borrowed) consistByUid.set(uid, borrowed);
+      const borrowed = lookupConsistsForServices(catalog, ymd, [{ rid: raw.s_rid, uid: donor.uid }]).get(raw.s_rid);
+      if (borrowed) consistByRid.set(raw.s_rid, borrowed);
     }
   }
   const rids = [...new Set(rows.map((r) => r.s_rid))];
@@ -429,8 +489,8 @@ export function buildStationBoard({
     const viaNames = after.slice(0, 3).map((c) => stationName(c.crs, c.tiploc)).filter(Boolean);
     const via = r.via || (viaNames.length ? viaNames.join(", ") : null);
     const toc = r.toc || "";
-    const tocName = tocDisplayName(toc, { originCrs, destCrs }) || (toc.length === 2 ? null : r.operator_name) || null;
-    const consistRow = consistByUid?.get(String(r.uid || "").toUpperCase()) || null;
+    const tocName = tocDisplayName(toc, { originCrs, destCrs, freight: !isPassenger || !isPassengerHeadcode(trainIdRaw) }) || (toc.length === 2 ? null : r.operator_name) || null;
+    const consistRow = consistByRid.get(r.s_rid) || null;
     let consistDoc = null;
     if (consistRow?.json) {
       try {
@@ -517,6 +577,16 @@ export function buildStationBoard({
       isPassenger,
       cancelled: Boolean(cancelInfo),
       cancellation: cancelInfo,
+      neverRan: freightNeverRan({
+        ssd: ymd,
+        serviceType: r.service_type,
+        headcode: trainId,
+        uid: r.uid,
+        cancelled: Boolean(cancelInfo),
+        calls: asOf,
+        databases: [db, ...peerDays.map((day) => day.db)],
+        now: clock,
+      }),
       delayReason: delayReasonObject(r.delay_reason),
       trainLength: r.length_cars ?? consistVehicles ?? null,
       timingLoad: r.timing_load || null,

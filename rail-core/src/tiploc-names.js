@@ -4,6 +4,12 @@
 const TIPLOC_DISPLAY_NAMES = {
   LINCLNC: "Lincoln Central",
   LVRPLCH: "Liverpool Central",
+  // Network Rail tags one side of these stations "(E)" or "(C)"; passengers know them by the plain name.
+  VICTRIE: "London Victoria",
+  VICTRIC: "London Victoria",
+  BCKNMJC: "Beckenham Junction",
+  PKHMRYC: "Peckham Rye",
+  CLPHMJC: "Clapham Junction",
 };
 
 export function tidyStationName(name) {

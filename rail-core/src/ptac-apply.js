@@ -1,3 +1,4 @@
+import { ssdFromRid } from "./calendar-day.js";
 import { consistJoinKey } from "./consist-parser.js";
 import { parseCore } from "./parse-ptac.js";
 
@@ -74,10 +75,6 @@ export function lookupConsist(catalog, keys = {}) {
       if (timed) return timed;
     }
     if (rows.length) return rows[0];
-    const y = ssd.split("-").map(Number);
-    const prevSsd = new Date(Date.UTC(y[0], y[1] - 1, y[2] - 1)).toISOString().slice(0, 10);
-    const overnight = catalog.prepare(`SELECT * FROM consists WHERE uid = ? AND ssd = ?`).all(uid, prevSsd);
-    if (overnight.length === 1) return overnight[0];
   }
   if (headcode && ssd && !asked) {
     const rows = catalog.prepare(`SELECT * FROM consists WHERE headcode = ? AND ssd = ?`).all(headcode, ssd);
@@ -111,6 +108,28 @@ export function lookupConsistsForUids(catalog, ssd, uids) {
       for (const asked of queryToAsked.get(key) || []) {
         if (!map.has(asked)) map.set(asked, row);
       }
+    }
+  }
+  return map;
+}
+
+/**
+ * Allocations for a board's rows, keyed by RID. An allocation only counts on the date its train
+ * starts: the same UID a day earlier or later is a different run with its own units.
+ */
+export function lookupConsistsForServices(catalog, fallbackYmd, services) {
+  const byDay = new Map();
+  for (const { rid, uid } of services || []) {
+    if (!rid || !uid) continue;
+    const day = ssdFromRid(rid) || fallbackYmd;
+    if (!byDay.has(day)) byDay.set(day, new Map());
+    byDay.get(day).set(rid, String(uid).toUpperCase());
+  }
+  const map = new Map();
+  for (const [day, uidByRid] of byDay) {
+    const rows = lookupConsistsForUids(catalog, day, [...uidByRid.values()]);
+    for (const [rid, uid] of uidByRid) {
+      if (rows.has(uid)) map.set(rid, rows.get(uid));
     }
   }
   return map;

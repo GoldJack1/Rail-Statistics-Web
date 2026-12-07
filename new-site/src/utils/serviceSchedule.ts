@@ -113,7 +113,7 @@ export function overviewSidebarModel(data: ServiceDetail): OverviewSidebarModel 
   const operating = String(schedule?.operatingLabel || '').trim() || null
   const category = schedule?.categoryLabel || categoryText(data.trainCat) || (data.isPassenger ? 'Passenger Service' : null)
   const pathed = schedule?.pathedAs || pathedAsText(data.powerType || schedule?.powerType, data.timingLoad || schedule?.timingLoad, schedule?.speed)
-  const extras = [schedule?.seatingLabel, schedule?.reservationsLabel].map((line) => String(line || '').trim()).filter(Boolean)
+  const extras = [schedule?.seatingLabel, schedule?.reservationsLabel, schedule?.runsAsRequiredLabel].map((line) => String(line || '').trim()).filter(Boolean)
   const lines = [operating, category, pathed, ...extras].filter((line): line is string => Boolean(line))
 
   const headcode = String(schedule?.identity || data.trainId || '').trim()
@@ -162,6 +162,7 @@ export function schedulePanelRows(data: ServiceDetail): SchedulePanelRow[] {
   if (units.length) rows.push(`Operated with ${units.join(' + ')}`)
   if (schedule?.seatingLabel) rows.push(schedule.seatingLabel)
   if (schedule?.reservationsLabel) rows.push(schedule.reservationsLabel)
+  if (schedule?.runsAsRequiredLabel) rows.push(schedule.runsAsRequiredLabel)
   if (schedule?.trustId) rows.push(`TRUST ID ${schedule.trustId}`)
   if (schedule?.activatedAt) rows.push(`Activated ${schedule.activatedAt}`)
   const pathed = schedule?.pathedAs || pathedAsText(data.powerType, data.timingLoad, schedule?.speed)

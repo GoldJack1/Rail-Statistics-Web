@@ -37,3 +37,8 @@ test("Lincoln Central and NaPTAN rail-station suffix", () => {
   assert.equal(formatTiplocName("PADTON", "Paddington (Crossrail)"), "Paddington");
   assert.equal(tidyStationName("Stratford (London) (Crossrail)"), "Stratford (London)");
 });
+
+test("a station side tagged (E) or (C) reads as the station", () => {
+  assert.equal(formatTiplocName("VICTRIE", "London Victoria (E)"), "London Victoria");
+  assert.equal(formatTiplocName("CLPHMJC", "Clapham Junction (C)"), "Clapham Junction");
+});

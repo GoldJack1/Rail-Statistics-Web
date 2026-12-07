@@ -6,10 +6,9 @@
  */
 import "./load-env.js";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { operatingDayYmd } from "./db.js";
-import { addCalendarDays } from "./calendar-day.js";
 
 const TT_DIR = process.env.TT_DIR ?? "./tt";
 mkdirSync(TT_DIR, { recursive: true });
@@ -200,13 +199,16 @@ if (process.env.TT_IMPORT_CIF !== "0") {
   unpackLongRangeZips(join(TT_DIR, "cif"));
   const cifFiles = collectFiles(join(TT_DIR, "cif"))
     .filter((f) => /MCA|\.cif/i.test(basename(f)))
-    .sort();
+    // By age, not name: the RJTTF sequence number wraps from 999 back to 000.
+    .sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs);
   const latestCif = cifFiles[cifFiles.length - 1];
-  if (latestCif) {
-    const ahead = String(Math.min(28, Math.max(0, Number(process.env.TT_CIF_AHEAD_DAYS ?? 14) || 0)));
-    const from = addCalendarDays(today, 1);
-    console.log("CIF from", from, "ahead", ahead, "(skips Darwin operating day)");
-    runRetry("import-tt", ["src/import-tt.js", latestCif, from, ahead]);
+  // The 06:30 job builds future days from Network Rail's daily file. This older long-range file is
+  // only the fallback for when that has stopped arriving, so it never overwrites newer days.
+  const daily = join(TT_DIR, "schedule", "toc-full.json");
+  if (existsSync(daily) && Date.now() - statSync(daily).mtimeMs < 3 * 24 * 3600_000) {
+    console.log("future days come from the daily Network Rail file (rail-core-schedule)");
+  } else if (latestCif) {
+    runRetry("refresh-future-timetable", ["src/refresh-future-timetable.js", latestCif]);
   } else console.log("no CIF MCA in tt/cif for future days");
 }
 

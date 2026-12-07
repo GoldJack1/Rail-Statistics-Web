@@ -484,6 +484,14 @@ const ServiceDetailPage: React.FC = () => {
             description={cancellationDescription(data.cancellation)}
           />
         )}
+        {data.neverRan && (
+          <TextCard
+            static
+            state="redAction"
+            title="Freight Service never ran"
+            description="No movement was reported for this train."
+          />
+        )}
         {!data.cancelled && data.partiallyCancelled && (() => {
           const cancelledStops = data.stops.filter((s) => s.cancelledAtStop && s.slot !== 'PP' && s.slot !== 'OPPP')
           const names = cancelledStops.map((s) => {

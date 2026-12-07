@@ -57,6 +57,22 @@ test("hauled power types read the timing load as tonnes, not a class", () => {
   );
   // unit types keep their class wording
   assert.equal(pathedAsLabel({ powerType: "EMU", timingLoad: "350" }), "Pathed as Class 350 on electric");
-  // a hauled type with no usable tonnage falls back to the old wording
-  assert.equal(pathedAsLabel({ powerType: "E", timingLoad: "" }), "Pathed as E");
+  // a hauled type with no usable tonnage still names the locomotive
+  assert.equal(pathedAsLabel({ powerType: "E", timingLoad: "" }), "Pathed as electric locomotive");
+});
+
+test("letter timing loads name the diesel unit classes, and a bare EMU reads cleanly", () => {
+  assert.equal(pathedAsLabel({ powerType: "DMU", timingLoad: "S", speed: "75" }), "Pathed as Class 150/153/155/156 DMU at 75mph");
+  assert.equal(pathedAsLabel({ powerType: "EMU", timingLoad: "", speed: "100" }), "Pathed as EMU at 100mph");
+});
+
+test("a hauled path with no tonnage names the locomotive, not the power code", () => {
+  assert.equal(pathedAsLabel({ powerType: "D", speed: "090" }), "Pathed as diesel locomotive at 90mph");
+  assert.equal(pathedAsLabel({ powerType: "E", speed: "075" }), "Pathed as electric locomotive at 75mph");
+  assert.equal(pathedAsLabel({ powerType: "ED" }), "Pathed as electro-diesel locomotive");
+});
+
+test("a train booked to run only when needed says so", () => {
+  assert.equal(publicSchedule({ svc: {}, profile: { operating: "Q" } }).runsAsRequiredLabel, "Runs as required");
+  assert.equal(publicSchedule({ svc: {}, profile: { operating: "D" } }).runsAsRequiredLabel, null);
 });

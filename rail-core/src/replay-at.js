@@ -50,7 +50,8 @@ export function maskTrustOverlayCalls(calls) {
 
 export function parseAtParam(raw) {
   const s = String(raw || "").trim();
-  const m = /^(\d{1,2}):(\d{2})$/.exec(s) || /^(\d{2})(\d{2})$/.exec(s);
+  // A part minute or seconds copied from a working time still means that minute.
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2}|[¼½¾])?$/.exec(s) || /^(\d{2})(\d{2})$/.exec(s);
   if (!m) return null;
   const hh = Number(m[1]);
   const mm = Number(m[2]);

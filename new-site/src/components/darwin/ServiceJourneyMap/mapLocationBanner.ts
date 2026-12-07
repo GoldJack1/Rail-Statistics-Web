@@ -192,8 +192,9 @@ function toneFor(
 export function mapLocationBanner(
   stops: ServiceStop[],
   live: LiveJourneyPosition | null,
-  options?: { cancelled?: boolean },
+  options?: { cancelled?: boolean; neverRan?: boolean },
 ): MapLocationBanner | null {
+  if (options?.neverRan) return { text: 'Freight Service never ran', tone: 'cancelled' }
   if (!live?.label) return null
   const fromIdx = live.from?.index
   if (fromIdx == null || !stops[fromIdx]) {

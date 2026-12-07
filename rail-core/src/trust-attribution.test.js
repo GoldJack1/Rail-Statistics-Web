@@ -39,7 +39,7 @@ const cancelEnRoute = (dir, extra = {}) =>
     dir,
     {
       header: { msg_type: "0002", msg_queue_timestamp: String(Date.now()) },
-      body: { train_id: "772L302O02", toc_id: "71", loc_stanox: "79791", canx_type: "EN ROUTE", canx_reason_code: "JK", ...extra },
+      body: { train_id: "772L302O02", toc_id: "23", loc_stanox: "79791", canx_type: "EN ROUTE", canx_reason_code: "JK", ...extra },
     },
     DAY,
   );
@@ -73,7 +73,7 @@ test("a movement for another run of the headcode is not laid on this one", () =>
     dir,
     {
       header: { msg_type: "0003" },
-      body: { event_type: "DEPARTURE", train_id: "772L302O02", toc_id: "71", loc_stanox: "79791", planned_timestamp: at(14, 40), actual_timestamp: at(14, 41) },
+      body: { event_type: "DEPARTURE", train_id: "772L302O02", toc_id: "23", loc_stanox: "79791", planned_timestamp: at(14, 40), actual_timestamp: at(14, 41) },
     },
     DAY,
   );
@@ -99,7 +99,7 @@ test("the heal brings back a service cancelled by a wrong match, and keeps one a
     real,
     {
       header: { msg_type: "0002", msg_queue_timestamp: String(Date.now()) },
-      body: { train_id: "252L30MZ02", toc_id: "24", loc_stanox: "79791", dep_timestamp: at(20, 2), canx_type: "ON CALL", canx_reason_code: "JK" },
+      body: { train_id: "252L30MZ02", toc_id: "23", loc_stanox: "79791", dep_timestamp: at(20, 2), canx_type: "ON CALL", canx_reason_code: "JK" },
     },
     DAY,
   );

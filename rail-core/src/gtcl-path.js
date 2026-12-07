@@ -590,8 +590,9 @@ export function assignTrackMiles(calls, graph, catalog) {
   for (let i = 1; i < rows.length; i++) {
     const b = byTpl.get(String(rows[i].tiploc || "").toUpperCase());
     if (!b) {
+      // No position, so no distance: repeating the one before would be a made-up figure.
       rows[i].leg_m = null;
-      rows[i].cum_m = cum;
+      rows[i].cum_m = null;
       continue;
     }
     const a = byTpl.get(String(rows[last].tiploc || "").toUpperCase());

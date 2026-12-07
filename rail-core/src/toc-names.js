@@ -4,6 +4,7 @@ export const TOC_NAMES = {
   CC: "c2c",
   CH: "Chiltern Railways",
   CS: "Caledonian Sleeper",
+  DF: "Freightliner",
   EM: "East Midlands Railway",
   ES: "Eurostar",
   GC: "Grand Central",
@@ -15,28 +16,36 @@ export const TOC_NAMES = {
   HX: "Heathrow Express",
   IL: "Island Line",
   LD: "Lumo",
+  LF: "Lumo",
   LE: "Greater Anglia",
   LN: "London Northwestern Railway",
   LS: "Locomotive Services",
   LO: "London Overground",
   LT: "London Underground",
   ME: "Merseyrail",
+  MV: "Varamis Rail",
   NR: "Network Rail",
   NT: "Northern",
+  NY: "North Yorkshire Moors Railway",
+  PX: "Europhoenix",
   SE: "Southeastern",
   SJ: "South Yorkshire Supertram",
   SN: "Southern",
+  SO: "RailAdventure",
+  SP: "Swanage Railway",
   SR: "ScotRail",
   SW: "South Western Railway",
   SX: "Stansted Express",
   TL: "Thameslink",
   TP: "TransPennine Express",
   TW: "Tyne and Wear Metro",
+  TY: "Vintage Trains",
   VT: "Avanti West Coast",
   WM: "West Midlands Railway",
   WR: "West Coast Railway Company",
   XC: "CrossCountry",
   XR: "Elizabeth line",
+  YG: "Hanson & Hall",
   ZZ: "Charter / other operator",
 };
 
@@ -54,9 +63,11 @@ export function lmOperatorName(originCrs, destCrs) {
   return TOC_NAMES.WM;
 }
 
-export function tocDisplayName(code, { originCrs = null, destCrs = null } = {}) {
+export function tocDisplayName(code, { originCrs = null, destCrs = null, freight = false } = {}) {
   if (!code) return null;
   const c = String(code).trim().toUpperCase();
+  // The timetable gives ZZ to anything without a passenger operator, which for freight is not a charter.
+  if (c === "ZZ" && freight) return "Freight";
   if (c === "LM") return lmOperatorName(originCrs, destCrs);
   if (c.length === 2 && TOC_NAMES[c]) return TOC_NAMES[c];
   return String(code).trim() || null;

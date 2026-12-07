@@ -349,3 +349,18 @@ test("Darwin anchors keep 3-letter CRS pass stations", () => {
     ["YORK", "EGRFRTH", "LEEDS"],
   );
 });
+
+test("activity T is a passenger stop, and only a pass time makes a pass", () => {
+  // Real records from the long-range timetable (2K19, Hull to Halifax).
+  const leeds = parseCifLocation("LI", "LILEEDS   1424 1427      1424142712AD     T".padEnd(80, " "));
+  assert.equal(leeds.passing, false);
+  assert.equal(leeds.wtp, null);
+  assert.equal(leeds.ptd, "14:27");
+
+  const selby = parseCifLocation("LI", "LISELBY   1347 1348H     134713482        T".padEnd(80, " "));
+  assert.equal(selby.passing, false);
+
+  const junction = parseCifLocation("LI", "LILEEDSWJ           1428 00000000   D".padEnd(80, " "));
+  assert.equal(junction.passing, true);
+  assert.equal(junction.wtp, "14:28");
+});

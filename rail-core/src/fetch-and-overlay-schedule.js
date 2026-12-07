@@ -9,7 +9,7 @@
  */
 import "./load-env.js";
 import { spawnSync } from "node:child_process";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import { openDayDb, operatingDayYmd } from "./db.js";
 import { applyWorkingsOverlay, loadScheduleWorkings } from "./cif-overlay.js";
 import { fetchItpsSchedule, pickLocalItpsFile, readItpsMeta } from "./fetch-schedule.js";
@@ -103,3 +103,15 @@ db.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('itps_fetched_at', 
 db.close();
 
 console.log("schedule overlay done");
+
+// Tomorrow onwards comes straight from the same full file. Only a full JSON file has every future train.
+if (process.env.TT_REFRESH_FUTURE !== "0" && meta?.source === "json-full") {
+  const refreshed = spawnSync(process.execPath, [join(import.meta.dirname, "refresh-future-timetable.js"), path], {
+    stdio: "inherit",
+    env: process.env,
+  });
+  if (refreshed.status !== 0) {
+    console.error("future timetable refresh failed", refreshed.status);
+    process.exitCode = 1;
+  }
+}

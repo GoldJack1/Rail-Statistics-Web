@@ -126,6 +126,8 @@ export interface DepartureRow {
   isPassenger: boolean;
   cancelled: boolean;
   cancellation: DarwinReason | null;
+  /** A freight train that was booked and never ran. */
+  neverRan?: boolean;
   delayReason:  DarwinReason | null;
 
   /**
@@ -325,6 +327,7 @@ export interface ServiceSchedule {
   seatingLabel?: string | null;
   reservations?: string | null;
   reservationsLabel?: string | null;
+  runsAsRequiredLabel?: string | null;
   trustId?: string | null;
   activatedAt?: string | null;
   units?: string[] | null;
@@ -404,6 +407,8 @@ export interface ServiceDetail {
   destinationName: string | null;
   cancelled: boolean;
   cancellation: DarwinReason | null;
+  /** A freight train that was booked and never ran. */
+  neverRan?: boolean;
   /** True when the whole service is running but one or more individual stops are cancelled. */
   partiallyCancelled: boolean;
   delayReason:  DarwinReason | null;

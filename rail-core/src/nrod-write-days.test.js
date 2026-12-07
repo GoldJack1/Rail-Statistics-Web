@@ -156,7 +156,7 @@ test("write days: tomorrow-SSD RID already on today overlays both files", () => 
     ),
     true,
   );
-  assert.equal(applyTdFrame(dir, { CA_MSG: { msg_type: "CA", area_id: "Y2", from: "A123", to: "HOLB", descr: "1P76", time: "153045" } }, TODAY), true);
+  assert.equal(applyTdFrame(dir, { CA_MSG: { msg_type: "CA", area_id: "Y2", from: "A123", to: "HOLB", descr: "1P76", time: "154645" } }, TODAY), true);
   const today = openDayDb(dir, TODAY);
   const tdCall = today.prepare(`SELECT actual_source, is_passing FROM calls WHERE rid = ? AND tiploc = 'HOLBJCN'`).get(TOMORROW_RID);
   assert.equal(tdCall.actual_source, "td");

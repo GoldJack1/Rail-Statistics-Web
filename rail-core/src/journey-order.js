@@ -56,6 +56,8 @@ export function isWorkingPass(c) {
     if (gap >= 2 && gap < 12 * 60) return false;
   }
   if (arr != null && dep == null && !passTime && Number(c?.is_passing) === 0) return false;
+  // And the other end: a freight or empty train starts where it has a departure and no arrival.
+  if (dep != null && arr == null && !passTime && Number(c?.is_passing) === 0) return false;
   return true;
 }
 
@@ -533,8 +535,10 @@ export function publicJourneyEnds(calls) {
   const ordered = sortCallsByJourneyTime(calls || []).filter((c) => !isWorkingPass(c));
   if (!ordered.length) return { origin: null, dest: null };
   const advertised = ordered.filter(isPublicPassengerCall);
-  const legs = advertised.length ? advertised : ordered.filter((c) => c.crs).length ? ordered.filter((c) => c.crs) : ordered;
-  const origin = legs.find((c) => c.crs) || legs[0];
+  // With nothing advertised (freight, empty stock) the run really starts and ends at its yards,
+  // which often have no CRS.
+  const origin = advertised.length ? advertised.find((c) => c.crs) || advertised[0] : ordered[0];
+  const legs = advertised.length ? advertised : ordered;
   const dest = legs[legs.length - 1];
   return { origin, dest };
 }

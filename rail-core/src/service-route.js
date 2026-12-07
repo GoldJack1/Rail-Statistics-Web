@@ -21,13 +21,17 @@ import { withLilleEuropeVia } from "./eurostar.js";
 import { rsRailPath, rsRailRouterStamp } from "./rs-rail-router/path.js";
 
 /** Bumps every cache when the rail line is laid differently. */
-export const RAIL_ROUTE_REV = "32";
+export const RAIL_ROUTE_REV = "33";
 const ROUTE_CACHE_MS = 30 * 60 * 1000;
 const MAX_STOPS = 400;
 /** A platform further than this from its station pin belongs to another station. */
 const PLATFORM_APPLY_M = 800;
 /** The timing point either side of a pass platform is passed too, when it is within this distance. */
 const PASS_NEIGHBOUR_M = 5000;
+/** A line this far from a booked timing point has gone another way. Junction pins can sit a few hundred metres off. */
+const MISSED_POINT_M = 1200;
+/** The most separate stretches of one service that are redrawn. */
+const MAX_STRETCHES = 4;
 
 // ---------------------------------------------------------------- numbers
 
@@ -599,6 +603,63 @@ export async function platformRailRoute(vias, route) {
   return { path: stations, complete: true };
 }
 
+// ------------------------------------------------------ the booked way
+
+const lineLength = (points) => points.reduce((sum, point, i) => (i ? sum + metresBetween(points[i - 1], point) : 0), 0);
+
+function metresFromLine(stop, path) {
+  return haversineM(stop, snapToPath(stop, path, Infinity));
+}
+
+/**
+ * A freight train may run for hours between calls, and the shortest way between two of them is often not the one it is
+ * booked on. When the line misses junctions or passing points in the timetable, it is asked for again through them,
+ * one stretch at a time. A new line is used only when it passes more of them and the extra distance is no more than
+ * going out to where they are would explain: a junction the router can only reach by looping round is left alone.
+ */
+export async function followBookedPoints(mapped, vias, path, route) {
+  if (!path || path.length < 2) return path;
+  const indices = vias.map((via) => via.index).filter(Number.isInteger);
+  if (indices.length < 2) return path;
+  const first = Math.min(...indices);
+  const last = Math.max(...indices);
+  const routed = new Set(indices);
+  const timed = mapped.filter(
+    (stop) => !stop.cancelled && !stop.calling && placedOnTheMap(stop) && !routed.has(stop.index) && stop.index > first && stop.index < last,
+  );
+  const missedBy = (line) => timed.filter((stop) => metresFromLine(stop, line) > MISSED_POINT_M);
+
+  // Missed points that follow one another in the timetable are one stretch gone another way.
+  const stretches = [];
+  const wide = new Set(missedBy(path));
+  timed.forEach((stop, i) => {
+    if (!wide.has(stop)) return;
+    if (i > 0 && wide.has(timed[i - 1])) stretches[stretches.length - 1].push(stop);
+    else stretches.push([stop]);
+  });
+
+  let best = path;
+  let through = vias;
+  for (const stretch of stretches.slice(0, MAX_STRETCHES)) {
+    const missed = missedBy(best);
+    const still = stretch.filter((stop) => missed.includes(stop));
+    if (!still.length) continue;
+    const trial = [...through];
+    for (const stop of still) {
+      const at = trial.findIndex((via) => Number.isInteger(via.index) && via.index > stop.index);
+      const pin = { lat: stop.lat, lng: stop.lng };
+      trial.splice(at < 0 ? trial.length - 1 : at, 0, { ...pin, loose: pin, gate: true, index: stop.index });
+    }
+    const drawn = await platformRailRoute(trial, route);
+    if (!drawn.path || drawn.path.length < 2 || missedBy(drawn.path).length >= missed.length) continue;
+    const furthest = Math.max(...still.map((stop) => metresFromLine(stop, best)));
+    if (lineLength(drawn.path) - lineLength(best) > furthest * 3 + 3000) continue;
+    best = drawn.path;
+    through = trial;
+  }
+  return best;
+}
+
 // --------------------------------------------------------------- drawing
 
 /**
@@ -704,7 +765,7 @@ const answers = new Map();
 const working = new Map();
 const ANSWER_CACHE_MAX = 300;
 const ANSWER_WITHIN_MS = 6000;
-const NO_ANSWER = { path: null, complete: false, booked: {}, platforms: {}, marks: {}, markers: {}, revision: RAIL_ROUTE_REV };
+export const NO_ANSWER = { path: null, complete: false, booked: {}, platforms: {}, marks: {}, markers: {}, revision: RAIL_ROUTE_REV };
 
 /**
  * The answer for one service.
@@ -779,7 +840,8 @@ async function drawService(body, stops, options, cacheKey) {
   const vias = withLilleEuropeVia(platformRouteWaypoints(mapped, platformAt, roadsAt));
   const offLine = new Set();
   const drawn = await platformRailRoute(vias, route);
-  const path = drawn.path && drawn.path.length >= 2 ? filletRailRoute(drawn.path) : null;
+  const followed = await followBookedPoints(mapped, vias, drawn.path, route);
+  const path = followed && followed.length >= 2 ? filletRailRoute(followed) : null;
   const cancelledPaths = await cancelledRunLines(mapped, platformAt, roadsAt, route);
   const stopMarks = railStopMarks(mapped, platformAt, roadsAt, offLine);
   const marks = {};

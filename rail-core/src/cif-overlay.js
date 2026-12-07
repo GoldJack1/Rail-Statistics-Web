@@ -161,10 +161,10 @@ function jsonStpRank(stp) {
 }
 
 /** SCHEDULE JSON runs-on check (dates + days_runs). */
-export function jsonScheduleRunsOn(schedule, ymd) {
+export function jsonScheduleRunsOn(schedule, ymd, { cancellations = false } = {}) {
   if (!schedule || !/^\d{4}-\d{2}-\d{2}$/.test(ymd || "")) return false;
   const stp = String(schedule.CIF_stp_indicator || schedule.stp_indicator || "").toUpperCase();
-  if (stp === "C") return false;
+  if (stp === "C" && !cancellations) return false;
   const start = schedule.schedule_start_date || schedule.CIF_start_date || null;
   const end = schedule.schedule_end_date || schedule.CIF_end_date || null;
   if (start && ymd < start) return false;
@@ -176,6 +176,7 @@ export function jsonScheduleRunsOn(schedule, ymd) {
 
 export async function loadJsonWorkings(file, ymd) {
   const workings = new Map();
+  const cancelled = new Set();
   const input = createReadStream(file);
   const rl = createInterface({ input, crlfDelay: Infinity });
   for await (const line of rl) {
@@ -188,14 +189,27 @@ export async function loadJsonWorkings(file, ymd) {
       continue;
     }
     const schedule = obj.JsonScheduleV1 || obj.schedule || obj.VSTPCIFMsgV1?.schedule;
-    if (!schedule || !jsonScheduleRunsOn(schedule, ymd)) continue;
+    if (!schedule || !jsonScheduleRunsOn(schedule, ymd, { cancellations: true })) continue;
+    if (String(schedule.CIF_stp_indicator || schedule.stp_indicator || "").toUpperCase() === "C") {
+      cancelled.add(String(schedule.CIF_train_uid || "").trim().toUpperCase());
+      continue;
+    }
     const working = workingFromScheduleJson(schedule, {
       rank: jsonStpRank(schedule.CIF_stp_indicator || schedule.stp_indicator),
       source: "itps-json",
     });
+    if (working) {
+      // The overlay only adds a train that Darwin lacks when it knows it runs today and what it is.
+      const status = String(schedule.train_status || "").trim().toUpperCase();
+      working.runsOnYmd = true;
+      working.trainStatus = { 2: "F", 3: "F", T: "F" }[status] || status || null;
+      working.toc = String(schedule.atoc_code || "").trim() || null;
+      working.category = working.schedule?.category || null;
+    }
     rememberWorking(workings, working);
   }
-  return workings;
+  workings.cancelled = cancelled;
+  return dropCancelled(workings, cancelled);
 }
 
 export function siblingCifPath(jsonFile) {
@@ -228,13 +242,22 @@ export function mergeJsonAndCifWorkings(jsonMap, cifMap) {
   return out;
 }
 
+/** Keep a cancelled train's path for matching, but never add it to the day as a running train. */
+export function dropCancelled(workings, cancelled) {
+  for (const uid of cancelled || []) {
+    const working = workings.get(uid);
+    if (working) workings.set(uid, { ...working, runsOnYmd: false });
+  }
+  return workings;
+}
+
 export async function loadScheduleWorkings(file, ymd) {
   if (/\.json$/i.test(file)) {
     const json = await loadJsonWorkings(file, ymd);
     const cifFile = siblingCifPath(file);
     if (!cifFile) return json;
     const cif = await loadCifWorkings(cifFile, ymd, { preferLongest: true, ignoreYmd: true });
-    return mergeJsonAndCifWorkings(json, cif);
+    return dropCancelled(mergeJsonAndCifWorkings(json, cif), json.cancelled);
   }
   return loadCifWorkings(file, ymd, { preferLongest: true, ignoreYmd: true });
 }
@@ -299,6 +322,7 @@ export function workingFromScheduleJson(schedule, { rank = 3, source = "vstp" } 
   }
   if (!locs.length) return null;
   const seg = list[0] || {};
+  const field = (name) => String(seg[name] ?? schedule[name] ?? "").trim() || null;
   return {
     uid,
     rank,
@@ -311,14 +335,14 @@ export function workingFromScheduleJson(schedule, { rank = 3, source = "vstp" } 
       runsFrom: schedule.schedule_start_date || null,
       runsTo: schedule.schedule_end_date || null,
       daysRun: schedule.schedule_days_runs || null,
-      category: schedule.CIF_train_category || null,
+      category: field("CIF_train_category"),
       identity: seg.signalling_id || schedule.signalling_id || null,
-      headcode: schedule.CIF_headcode || null,
-      tsc: schedule.CIF_train_service_code || null,
-      speed: schedule.CIF_speed ? String(Number(schedule.CIF_speed) || schedule.CIF_speed) : null,
-      seating: schedule.CIF_train_class || null,
-      reservations: schedule.CIF_reservations || null,
-      operating: schedule.CIF_operating_characteristics || null,
+      headcode: field("CIF_headcode"),
+      tsc: field("CIF_train_service_code"),
+      speed: field("CIF_speed") ? String(Number(field("CIF_speed")) || field("CIF_speed")) : null,
+      seating: field("CIF_train_class"),
+      reservations: field("CIF_reservations"),
+      operating: field("CIF_operating_characteristics"),
     },
     changes: [],
   };
