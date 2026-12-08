@@ -106,7 +106,9 @@ console.log("schedule overlay done");
 
 // Tomorrow onwards comes straight from the same full file. Only a full JSON file has every future train.
 if (process.env.TT_REFRESH_FUTURE !== "0" && meta?.source === "json-full") {
-  const refreshed = spawnSync(process.execPath, [join(import.meta.dirname, "refresh-future-timetable.js"), path], {
+  // Comparing a year of dates needs more than Node's default heap.
+  const args = ["--max-old-space-size=8192", join(import.meta.dirname, "refresh-future-timetable.js"), path];
+  const refreshed = spawnSync(process.execPath, args, {
     stdio: "inherit",
     env: process.env,
   });

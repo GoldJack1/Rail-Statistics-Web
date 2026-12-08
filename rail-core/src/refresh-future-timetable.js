@@ -4,13 +4,16 @@
  * or a long-range CIF), so planned changes (new calls, platforms, withdrawals) reach them. Each date is built aside and then copied into the live file
  * in one short transaction; the file itself is never replaced, because the query server holds it open.
  *
- * With the JSON file only the dates whose trains changed are rebuilt. Sundays, and
- * TT_REFRESH_FULL=1, rebuild every date.
+ * With the JSON file only the dates whose trains changed are rebuilt. Sundays also rebuild the
+ * next 95 days (TT_REFRESH_FULL_DAYS) whatever changed, and TT_REFRESH_FULL=1 rebuilds every date.
+ * The JSON run looks 400 days ahead (TT_REFRESH_DAYS), which is further than Network Rail publishes,
+ * so a date with no trains and no day file is left out rather than offered as an empty day.
  *
  * Usage: node src/refresh-future-timetable.js <json-or-cif-file> [from-YYYY-MM-DD] [to-YYYY-MM-DD]
  */
 import "./load-env.js";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -78,10 +81,19 @@ export function publishDay(db, stagedPath, ymd, fingerprint = null) {
   }
 }
 
-/** The dates to rebuild: all of them on a Sunday, otherwise those the timetable file has changed. */
-export function daysToRebuild(dataDir, ymds, fingerprints, { today, full = false }) {
-  if (full || new Date(`${today}T12:00:00Z`).getUTCDay() === 0) return ymds;
-  return ymds.filter((ymd) => {
+/** What fingerprintNrDays gives a date the file has no trains for. */
+export const NO_TRAINS = createHash("sha1").update("").digest("hex");
+
+/**
+ * The dates to rebuild: those the timetable file has changed, plus on a Sunday every date up to
+ * fullUntil. A date past the end of the published timetable is skipped until it has trains.
+ */
+export function daysToRebuild(dataDir, ymds, fingerprints, { today, full = false, fullUntil }) {
+  const published = ymds.filter((ymd) => fingerprints.get(ymd) !== NO_TRAINS || existsSync(dayPath(dataDir, ymd)));
+  if (full) return published;
+  const sunday = new Date(`${today}T12:00:00Z`).getUTCDay() === 0;
+  return published.filter((ymd) => {
+    if (sunday && (!fullUntil || ymd <= fullUntil)) return true;
     if (!existsSync(dayPath(dataDir, ymd))) return true;
     const db = openDayDb(dataDir, ymd);
     try {
@@ -103,13 +115,15 @@ async function main() {
   const staging = join(dataDir, ".tt-staging");
   const today = operatingDayYmd();
   const from = fromArg && fromArg > today ? fromArg : addCalendarDays(today, 1);
-  const to = toArg || addCalendarDays(today, Number(process.env.TT_REFRESH_DAYS) || 95);
+  const json = /\.json(\.gz)?$/i.test(file);
+  // A CIF build has no fingerprints to spot the end of the data with, so it keeps the short range.
+  const to = toArg || addCalendarDays(today, Number(process.env.TT_REFRESH_DAYS) || (json ? 400 : 95));
+  const fullUntil = addCalendarDays(today, Number(process.env.TT_REFRESH_FULL_DAYS) || 95);
   const ymds = [];
   for (let ymd = from; ymd <= to; ymd = addCalendarDays(ymd, 1)) ymds.push(ymd);
-  const json = /\.json(\.gz)?$/i.test(file);
   const fingerprints = json ? await fingerprintNrDays(file, ymds) : new Map();
   const wanted = json
-    ? daysToRebuild(dataDir, ymds, fingerprints, { today, full: process.env.TT_REFRESH_FULL === "1" })
+    ? daysToRebuild(dataDir, ymds, fingerprints, { today, full: process.env.TT_REFRESH_FULL === "1", fullUntil })
     : ymds;
   console.log(`future timetable: rebuilding ${wanted.length} of ${ymds.length} days`);
   const builder = json ? "build-nr-days.js" : "import-tt.js";

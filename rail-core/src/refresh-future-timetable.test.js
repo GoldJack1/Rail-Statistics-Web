@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStpPicker } from "./cif-schedule.js";
 import { dayPath, openDayDb } from "./db.js";
-import { publishDay } from "./refresh-future-timetable.js";
+import { daysToRebuild, NO_TRAINS, publishDay } from "./refresh-future-timetable.js";
 
 const bs = (uid, from, to, stp) => `BSN${uid}${from}${to}1111111`.padEnd(79) + stp;
 
@@ -67,4 +67,26 @@ test("Christmas Day may be almost empty, but not completely", () => {
   };
   assert.equal(publish(["Q00001"]), true);
   assert.equal(publish([]), false);
+});
+
+test("dates past the published timetable get no day file, and Sunday only forces the near ones", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tt-range-"));
+  const hold = (ymd, fingerprint) => {
+    const db = openDayDb(dir, ymd);
+    db.prepare("INSERT INTO meta (key, value) VALUES ('timetable_fingerprint', ?)").run(fingerprint);
+    db.close();
+  };
+  hold("2026-12-14", "same");
+  hold("2027-09-15", "same");
+  const ymds = ["2026-12-14", "2027-09-15", "2027-09-16", "2027-12-12"];
+  const fingerprints = new Map([
+    ["2026-12-14", "same"],
+    ["2027-09-15", "same"],
+    ["2027-09-16", "new"],
+    ["2027-12-12", NO_TRAINS],
+  ]);
+  const pick = (today, full) => daysToRebuild(dir, ymds, fingerprints, { today, full, fullUntil: "2027-03-14" });
+  assert.deepEqual(pick("2026-12-08"), ["2027-09-16"]);
+  assert.deepEqual(pick("2026-12-13"), ["2026-12-14", "2027-09-16"]);
+  assert.deepEqual(pick("2026-12-08", true), ["2026-12-14", "2027-09-15", "2027-09-16"]);
 });
