@@ -1,0 +1,22 @@
+[Unit]
+Description=rail-core radar API (staging, :4013)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/darwin/rail-core-radar-dev
+EnvironmentFile=/home/darwin/rail-core-dev/.env
+Environment=TZ=Europe/London
+Environment=RADAR_PORT=4013
+ExecStart=/usr/bin/node src/radar-server.js
+Restart=always
+RestartSec=5
+User=darwin
+# The radar gives way: past this it is stopped, and it is the first to go if the machine runs short.
+MemoryMax=4G
+MemorySwapMax=0
+OOMScoreAdjust=500
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

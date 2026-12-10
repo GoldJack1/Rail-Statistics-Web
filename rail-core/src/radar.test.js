@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clockSpan, inOrder, isTrain, radarPoints, radarTimeline } from "./radar.js";
+import { clockSpan, inOrder, isTrain, radarPoints, radarTimeline, retime, topSpeed } from "./radar.js";
 import { londonInstant } from "./calendar-day.js";
 
 const YMD = "2026-12-10";
@@ -15,8 +15,8 @@ const journey = [
 
 test("a train between two points gets both ends of its leg", () => {
   const points = radarPoints(radarTimeline(journey, YMD), at("10:05"), place);
-  assert.deepEqual(points[0], [at("10:00") / 1000, 53, -1]);
-  assert.deepEqual(points[1], [at("10:10") / 1000, 54, -1]);
+  assert.deepEqual(points[0], [at("10:00") / 1000, 53, -1, 1]);
+  assert.deepEqual(points[1], [at("10:10") / 1000, 54, -1, 1]);
 });
 
 test("nothing before departure or after arrival", () => {
@@ -64,4 +64,22 @@ test("replacement buses and ferries are left out", () => {
   assert.equal(isTrain({ category: "OO", headcode: "2E68" }), true);
   assert.equal(isTrain({ category: "BS", headcode: "0B00" }), false);
   assert.equal(isTrain({ category: null, headcode: "0S00" }), false);
+});
+
+test("a retimed point moves the later ones, and a stop is not left early", () => {
+  const timeline = radarTimeline(journey, YMD);
+  retime(timeline, 1, at("10:14"));
+  assert.equal(timeline[1].depart, at("10:14"));
+  assert.equal(timeline[2].arrive, at("10:32"));
+  const early = radarTimeline(journey, YMD);
+  retime(early, 1, at("10:08"));
+  assert.equal(early[1].arrive, at("10:08"));
+  assert.equal(early[1].depart, at("10:12"));
+  assert.equal(early[2].arrive, at("10:30"));
+});
+
+test("a formation is as fast as its slowest vehicle", () => {
+  assert.equal(topSpeed('{"v":[{"maximumSpeedMph":125},{"maximumSpeedMph":100,"restrictiveMaximumSpeedMph":50}]}'), 100);
+  assert.equal(topSpeed('{"v":[{"maximumSpeedMph":null}]}'), null);
+  assert.equal(topSpeed(null), null);
 });

@@ -98,7 +98,11 @@ function drawn(router, points, relaxed, profile) {
         }
       }
     }
-    if (!routed.error) return { path: routed.coordinates, leftOut };
+    if (!routed.error) {
+      // `[from, to, km/h]` by point index. Not enumerable, so it is not sent on with the line.
+      Object.defineProperty(routed.coordinates, "speeds", { value: routed.details?.max_speed ?? [] });
+      return { path: routed.coordinates, leftOut };
+    }
     const blame = stuckStop(routed.error, list.length);
     if (blame === null) return { error: routed.error };
     console.log(`rs rail route: stop ${blame} (${list[blame].slice(0, 2).join(",")}) left out, ${routed.error}`);

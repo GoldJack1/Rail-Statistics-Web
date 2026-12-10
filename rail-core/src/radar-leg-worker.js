@@ -2,7 +2,7 @@
 import "./load-env.js";
 import { parentPort } from "node:worker_threads";
 import { rsRailPath } from "./rs-rail-router/path.js";
-import { simplify } from "./radar-legs.js";
+import { speedShape } from "./radar-legs.js";
 
 parentPort.on("message", async ({ key, leg }) => {
   let shape = [];
@@ -11,7 +11,7 @@ parentPort.on("message", async ({ key, leg }) => {
       [leg[0], leg[1], { flex: true }],
       [leg[2], leg[3], { flex: true }],
     ]);
-    if (path && path.length > 2) shape = simplify(path);
+    if (path && path.length > 2) shape = speedShape(path, path.speeds);
   } catch {
     // No line: the train is drawn straight between the two points.
   }

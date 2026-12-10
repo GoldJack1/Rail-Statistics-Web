@@ -17,7 +17,7 @@ const SPAN_TTL_MS = 5 * 60_000;
 const LATE_MS = 3 * 60 * 60_000;
 const EARLY_MS = 10 * 60_000;
 
-const CALL_COLUMNS = `tiploc, seq, cancelled, sta, std, wta, wtd, wtp, ata, atd, atp, eta, etd, etp, delay_minutes`;
+const CALL_COLUMNS = `tiploc, seq, cancelled, sta, std, wta, wtd, wtp, ata, atd, atp, eta, etd, etp, delay_minutes, is_passing`;
 
 const hourStarts = new Map();
 /**
@@ -86,6 +86,16 @@ export function isTrain(service) {
   return !/^0[BS]00$/.test(String(service.headcode || service.train_id || ""));
 }
 
+/** The lowest `maximumSpeedMph` of the vehicles in a stored formation, or null when none is given. */
+export function topSpeed(json) {
+  let lowest = null;
+  for (const [, mph] of String(json || "").matchAll(/"maximumSpeedMph":\s*"?(\d+(?:\.\d+)?)/g)) {
+    const value = Number(mph);
+    if (value > 0 && (lowest == null || value < lowest)) lowest = value;
+  }
+  return lowest;
+}
+
 /** The train's journey as `{ tiploc, arrive, depart, reported }`, in time order. */
 export function radarTimeline(calls, ymd) {
   const read = clockReader(ymd);
@@ -113,13 +123,13 @@ export function radarTimeline(calls, ymd) {
     arrive = Math.max(arrive, floor);
     depart = Math.max(depart, arrive);
     floor = depart;
-    out.push({ tiploc: String(c.tiploc || "").toUpperCase(), arrive, depart, reported: Boolean(c.ata || c.atd || c.atp), delay: behind });
+    out.push({ tiploc: String(c.tiploc || "").toUpperCase(), arrive, depart, reported: Boolean(c.ata || c.atd || c.atp), delay: behind, stop: !Number(c.is_passing) });
   }
   return out;
 }
 
 /**
- * `[[epochSeconds, lat, lng], …]` from the point last left to a couple of minutes ahead,
+ * `[[epochSeconds, lat, lng, stops (1 or 0)], …]` from the point last left to a couple of minutes ahead,
  * or null when the train is not between its first departure and last arrival.
  * `place(tiploc)` gives `[lat, lng]` or null.
  */
@@ -130,19 +140,38 @@ export function radarPoints(timeline, now, place) {
   let from = 0;
   for (let i = 0; i < placed.length && placed[i].arrive <= now; i++) from = i;
   const points = [];
-  const add = (ms, at) => {
+  const add = (ms, at, halts) => {
     const t = Math.round(ms / 1000);
     const last = points[points.length - 1];
     if (last && last[0] === t) return;
-    points.push([t, at[0], at[1]]);
+    points.push([t, at[0], at[1], halts]);
   };
   for (let i = from; i < placed.length; i++) {
     const stop = placed[i];
-    add(stop.arrive, stop.at);
-    add(stop.depart, stop.at);
+    const halts = stop.stop === false ? 0 : 1;
+    add(stop.arrive, stop.at, halts);
+    add(stop.depart, stop.at, halts);
     if (stop.depart > now + AHEAD_MS) break;
   }
   return points.length ? points : null;
+}
+
+/**
+ * Retimes the timeline from `index` so that point is reached at `eta`, the later ones keeping their
+ * running times. A stop is not left before it was due to be.
+ */
+export function retime(timeline, index, eta) {
+  const target = timeline[index];
+  const left = target.depart;
+  const before = timeline[index - 1];
+  if (before && before.depart >= eta) before.depart = Math.max(before.arrive, eta - 30_000);
+  target.arrive = Math.max(eta, before?.depart ?? eta);
+  target.depart = target.stop === false ? target.arrive : Math.max(left, target.arrive);
+  const shift = target.depart - left;
+  for (let i = index + 1; i < timeline.length; i++) {
+    timeline[i].arrive += shift;
+    timeline[i].depart += shift;
+  }
 }
 
 /**
@@ -208,8 +237,9 @@ function daySpans(db, ymd, now) {
  * Every train running now. `openDay(ymd)` gives a day's database or null, and
  * yesterday is read too for the trains still out after midnight.
  */
-export function buildRadar({ openDay, catalog, ymd, now = Date.now(), name = (v) => v, operatorName = () => null }) {
+export function buildRadar({ openDay, catalog, ymd, now = Date.now(), name = (v) => v, operatorName = () => null, berths = null, vehicleTops = null }) {
   const trains = [];
+  const booked = [];
   const seen = new Set();
   const coords = new Map();
   let coordStmt = null;
@@ -232,7 +262,7 @@ export function buildRadar({ openDay, catalog, ymd, now = Date.now(), name = (v)
     if (!db) continue;
     const callStmt = db.prepare(`SELECT ${CALL_COLUMNS} FROM calls WHERE rid = ? ORDER BY seq`);
     const serviceStmt = db.prepare(
-      `SELECT headcode, train_id, category, toc, operator_name, origin_crs, destination_crs, origin_name, destination_name, service_type, cancelled FROM services WHERE rid = ?`,
+      `SELECT uid, headcode, train_id, category, toc, operator_name, origin_crs, destination_crs, origin_name, destination_name, service_type, cancelled FROM services WHERE rid = ?`,
     );
     if (!finished.has(day)) finished.set(day, new Set());
     const done = finished.get(day);
@@ -243,6 +273,9 @@ export function buildRadar({ openDay, catalog, ymd, now = Date.now(), name = (v)
       if (!service || service.cancelled || !isTrain(service)) continue;
       const calls = callStmt.all(rid);
       const timeline = radarTimeline(inOrder(calls) ? calls : sortCallsByWttTime(calls), day);
+      // The signalling has this train to the second: use how long it usually takes from the berth it is in.
+      const signal = berths?.predict(db, service.headcode, timeline, now);
+      if (signal) retime(timeline, signal.index, signal.eta);
       const points = radarPoints(timeline, now, place);
       if (!points) {
         const arrived = timeline[timeline.length - 1]?.arrive;
@@ -254,6 +287,7 @@ export function buildRadar({ openDay, catalog, ymd, now = Date.now(), name = (v)
       if (service.service_type !== "passenger" && !reported.length && now - span.start > 30 * 60_000) continue;
       seen.add(rid);
       const delay = [...reported].reverse().find((t) => t.delay != null)?.delay;
+      booked.push({ rid, uid: service.uid });
       trains.push({
         rid,
         headcode: service.headcode || null,
@@ -270,9 +304,12 @@ export function buildRadar({ openDay, catalog, ymd, now = Date.now(), name = (v)
         type: service.service_type || "passenger",
         delay: delay ?? null,
         reported: reported.length > 0,
+        signalled: Boolean(signal),
         points,
       });
     }
   }
+  const tops = vehicleTops?.(booked);
+  for (const train of trains) train.top = tops?.get(train.rid) ?? null;
   return { updated: Math.round(now / 1000), trains };
 }

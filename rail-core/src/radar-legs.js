@@ -49,6 +49,21 @@ export function simplify(path, tolerance = 12) {
   return path.filter((_, i) => keep[i]).map((p) => [round(p[0]), round(p[1])]);
 }
 
+/**
+ * The line thinned as `simplify` does, with a third item on each point: the line speed in km/h of the
+ * stretch that ends there (0 when not known). A change of speed is always kept.
+ */
+export function speedShape(path, speeds, tolerance = 12) {
+  if (!speeds?.length) return simplify(path, tolerance).map((p) => [...p, 0]);
+  const out = [];
+  for (const [from, to, kph] of speeds) {
+    const run = simplify(path.slice(from, to + 1), tolerance);
+    if (!out.length) out.push([...run[0], kph]);
+    for (let i = 1; i < run.length; i++) out.push([...run[i], kph]);
+  }
+  return out;
+}
+
 /** `[lat1, lng1, lat2, lng2]` as numbers, or null when it is not a leg. */
 function readLeg(value) {
   if (!Array.isArray(value) || value.length !== 4) return null;

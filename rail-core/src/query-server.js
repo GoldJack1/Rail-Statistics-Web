@@ -33,8 +33,6 @@ import { routePool } from "./route-pool.js";
 import { railMiles } from "./service-miles.js";
 import { serveDrawing } from "./drawings-route.js";
 import { drawingsForTrain } from "./drawings-index.js";
-import { buildRadar } from "./radar.js";
-import { MAX_LEGS, radarLegs } from "./radar-legs.js";
 import {
   associationsForRid,
   combinedDestinationName,
@@ -297,17 +295,6 @@ function coalesceSnap(inflight, map, key, compute, field) {
     .finally(() => inflight.delete(key));
   inflight.set(key, pending);
   return pending;
-}
-
-/** The radar is the same for everyone, so one build serves each ten seconds. */
-let radarSnap = { at: 0, body: null };
-function radar() {
-  const now = Date.now();
-  if (!radarSnap.body || now - radarSnap.at > 10_000) {
-    radarSnap = { at: now, body: buildRadar({ openDay, catalog, ymd: operatingDayYmd(), now, name: tidyStationName, operatorName: tocDisplayName }) };
-  }
-  // `now` is this answer's own time, for clients to set their clocks by.
-  return { ...radarSnap.body, now: Math.round(now / 1000) };
 }
 
 function queryCacheControl(past) {
@@ -1495,10 +1482,6 @@ const server = createServer(async (req, res) => {
       });
       return;
     }
-    if (url.pathname === "/api/radar" && req.method === "GET") {
-      json(res, 200, radar(), { "cache-control": "no-store" });
-      return;
-    }
     const trustTrain = url.pathname.match(/^\/api\/trust\/([^/]+)$/i);
     if (trustTrain) {
       const date = url.searchParams.get("date");
@@ -1522,15 +1505,6 @@ const server = createServer(async (req, res) => {
           return { ...e, json: parsed };
         });
       json(res, 200, { trainId, date: ymd, events });
-      return;
-    }
-    if (url.pathname === "/api/radar/legs" && req.method === "POST") {
-      const legs = (await readJson(req, 256_000))?.legs;
-      if (!Array.isArray(legs) || legs.length > MAX_LEGS) {
-        json(res, 400, { error: `legs must be up to ${MAX_LEGS} [lat, lng, lat, lng] rows` });
-        return;
-      }
-      json(res, 200, { legs: radarLegs.lookup(legs) }, { "cache-control": "no-store" });
       return;
     }
     if (url.pathname === "/api/rs-rail-route" && req.method === "POST") {
