@@ -198,7 +198,8 @@ function unitEnds(consist) {
 
 function lookupServiceByUid(db, uid) {
   if (!db || !uid) return null;
-  return db.prepare(`SELECT * FROM services WHERE UPPER(IFNULL(uid,'')) = ? LIMIT 1`).get(String(uid).toUpperCase());
+  // Written this way the uid index is used; wrapping the column reads every service.
+  return db.prepare(`SELECT * FROM services WHERE uid = ? COLLATE NOCASE LIMIT 1`).get(String(uid));
 }
 
 function passengerCalls(db, rid) {
@@ -487,6 +488,42 @@ function originUnitContinuesPast(mine, atTpl) {
   return false;
 }
 
+/** A day's formations change through the day; the list of who has which unit is read again after this. */
+const UNIT_INDEX_MS = 60_000;
+const unitIndexes = new WeakMap();
+
+/**
+ * The day's formations that include a unit. A day holds tens of thousands and a board asks about dozens of
+ * units, so they are read once and filed by unit, not searched through for each.
+ */
+function consistsWithUnit(catalog, ssd, unitId) {
+  let days = unitIndexes.get(catalog);
+  if (!days) unitIndexes.set(catalog, (days = new Map()));
+  let held = days.get(ssd);
+  if (!held || Date.now() - held.at > UNIT_INDEX_MS) {
+    const units = new Map();
+    for (const row of catalog.prepare(`SELECT uid, origin_hhmm, unit_ids FROM consists WHERE ssd = ?`).iterate(ssd)) {
+      let ids;
+      try {
+        ids = JSON.parse(row.unit_ids || "[]");
+      } catch {
+        continue;
+      }
+      for (const id of Array.isArray(ids) ? new Set(ids.map(String)) : []) {
+        let list = units.get(id);
+        if (!list) units.set(id, (list = []));
+        list.push([row.uid, row.origin_hhmm]);
+      }
+    }
+    held = { at: Date.now(), units };
+    days.delete(ssd);
+    days.set(ssd, held);
+    if (days.size > 6) days.delete(days.keys().next().value);
+  }
+  const one = catalog.prepare(`SELECT uid, headcode, json, unit_ids FROM consists WHERE uid = ? AND ssd = ? AND origin_hhmm = ?`);
+  return (held.units.get(String(unitId)) ?? []).map(([uid, from]) => one.get(uid, ssd, from)).filter(Boolean);
+}
+
 /**
  * When CIF/Darwin associations are missing, recover a divide from PTAC:
  * a unit leaves this RID before the advertised train destination and starts
@@ -501,10 +538,7 @@ export function inferAssociationsFromConsist({ db, catalog, ymd, svc, consist, s
 
   const considerPartner = (unitId, tpl, minutes, category, role) => {
     if (!unitId || !tpl) return;
-    const rows = catalog
-      .prepare(`SELECT uid, headcode, json, unit_ids FROM consists WHERE ssd = ? AND unit_ids LIKE ?`)
-      .all(ymd, `%"${unitId}"%`);
-    for (const row of rows) {
+    for (const row of consistsWithUnit(catalog, ymd, unitId)) {
       const uid = String(row.uid || "").toUpperCase();
       if (!uid || uid === String(svc.uid).toUpperCase()) continue;
       if (!unitIdsFromConsistRow(row).includes(unitId)) continue;
@@ -614,7 +648,7 @@ function serviceByUidOnDays(databases, uid, preferDay) {
   let best = null;
   for (const { db, ymd } of databases || []) {
     if (!db) continue;
-    const rows = db.prepare(`SELECT * FROM services WHERE UPPER(IFNULL(uid,'')) = ?`).all(key);
+    const rows = db.prepare(`SELECT * FROM services WHERE uid = ? COLLATE NOCASE`).all(key);
     for (const row of rows) {
       const day = ssdFromRid(row.rid) || ymd || "";
       const score = preferDay && day === preferDay ? 2 : 1;

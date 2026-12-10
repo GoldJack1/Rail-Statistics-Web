@@ -73,9 +73,15 @@ function commonPrefixLen(a, b) {
   return i;
 }
 
+/** The hints are thousands of names and the same codes come round again, so each answer is kept. */
+const placed = new WeakMap();
+
 function placeFromCatalog(rest, catalogHints) {
   const u = rest.toUpperCase();
   if (!u || !Array.isArray(catalogHints) || !catalogHints.length) return null;
+  let answers = placed.get(catalogHints);
+  if (!answers) placed.set(catalogHints, (answers = new Map()));
+  if (answers.has(u)) return answers.get(u);
   let best = null;
   for (const row of catalogHints) {
     const t = String(row.tiploc || "").toUpperCase();
@@ -89,7 +95,9 @@ function placeFromCatalog(rest, catalogHints) {
     else if (t.startsWith(u) && u.length >= 5) score = u.length + 10;
     if (score && (!best || score > best.score)) best = { score, name };
   }
-  return best ? firstPlaceWord(best.name) : null;
+  const found = best ? firstPlaceWord(best.name) : null;
+  answers.set(u, found);
+  return found;
 }
 
 function placeFromStem(rest) {

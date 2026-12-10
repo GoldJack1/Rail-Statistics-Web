@@ -705,7 +705,7 @@ function findService(db, id, ymd) {
   const byRid = db.prepare(`SELECT * FROM services WHERE rid = ?`).get(s);
   if (byRid) return byRid;
   const uid = s.toUpperCase();
-  const rows = db.prepare(`SELECT * FROM services WHERE UPPER(IFNULL(uid,'')) = ?`).all(uid);
+  const rows = db.prepare(`SELECT * FROM services WHERE uid = ? COLLATE NOCASE`).all(uid);
   if (!rows.length) return null;
   const darwin = rows.find((r) => /^\d{15}$/.test(String(r.rid || "")));
   const withCalls = (svc) =>
@@ -1340,7 +1340,7 @@ async function unitDetail(unitId, dateRaw) {
     if (miles != null && row.ssd) endOfDayMileageByDate[row.ssd] = miles;
     const db = openDay(row.ssd);
     if (!db) continue;
-    const svc = db.prepare(`SELECT rid, headcode, origin_name, destination_name, origin_crs, destination_crs FROM services WHERE UPPER(IFNULL(uid,'')) = ? LIMIT 1`).get(String(row.uid).toUpperCase());
+    const svc = db.prepare(`SELECT rid, headcode, origin_name, destination_name, origin_crs, destination_crs FROM services WHERE uid = ? COLLATE NOCASE LIMIT 1`).get(String(row.uid).toUpperCase());
     if (!svc) continue;
     lastSeenRid = svc.rid;
     services.push({

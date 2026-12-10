@@ -9,19 +9,21 @@ export function londonCalendarYmd(now = new Date(), timeZone = "Europe/London") 
   }).format(now);
 }
 
+/** Made once: building a formatter costs far more than using it. */
+const londonClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
 /** Minutes Europe/London is ahead of UTC at this instant (60 during BST, 0 during GMT). */
 export function londonOffsetMinutes(date) {
-  const dtf = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/London",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
-  const parts = Object.fromEntries(dtf.formatToParts(date).map((p) => [p.type, p.value]));
+  const parts = Object.fromEntries(londonClock.formatToParts(date).map((p) => [p.type, p.value]));
   const asUtc = Date.UTC(
     Number(parts.year),
     Number(parts.month) - 1,
