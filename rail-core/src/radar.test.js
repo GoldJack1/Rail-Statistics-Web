@@ -1,0 +1,67 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { clockSpan, inOrder, isTrain, radarPoints, radarTimeline } from "./radar.js";
+import { londonInstant } from "./calendar-day.js";
+
+const YMD = "2026-12-10";
+const at = (clock, ymd = YMD) => londonInstant(ymd, clock).getTime();
+const place = (tiploc) => ({ A: [53, -1], B: [54, -1], C: [55, -1] })[tiploc] ?? null;
+const call = (tiploc, extra) => ({ tiploc, cancelled: 0, delay_minutes: null, ...extra });
+const journey = [
+  call("A", { std: "10:00" }),
+  call("B", { sta: "10:10", std: "10:12" }),
+  call("C", { sta: "10:30" }),
+];
+
+test("a train between two points gets both ends of its leg", () => {
+  const points = radarPoints(radarTimeline(journey, YMD), at("10:05"), place);
+  assert.deepEqual(points[0], [at("10:00") / 1000, 53, -1]);
+  assert.deepEqual(points[1], [at("10:10") / 1000, 54, -1]);
+});
+
+test("nothing before departure or after arrival", () => {
+  const timeline = radarTimeline(journey, YMD);
+  assert.equal(radarPoints(timeline, at("09:59"), place), null);
+  assert.equal(radarPoints(timeline, at("10:30"), place), null);
+});
+
+test("a delay moves the booked times, and a report wins over them", () => {
+  const late = journey.map((c) => ({ ...c, delay_minutes: 10 }));
+  assert.equal(radarPoints(radarTimeline(late, YMD), at("10:05"), place), null);
+  const reported = [call("A", { std: "10:00", atd: "10:03" }), journey[1], journey[2]];
+  assert.equal(radarPoints(radarTimeline(reported, YMD), at("10:05"), place)[0][0], at("10:03") / 1000);
+});
+
+test("the delay is worked out from the reported times", () => {
+  const timeline = radarTimeline([call("A", { std: "23:55", atd: "00:07" }), call("B", { sta: "00:10" })], YMD);
+  assert.equal(timeline[0].delay, 12);
+  assert.equal(timeline[1].arrive - timeline[0].depart, 15 * 60_000);
+});
+
+test("a journey over midnight carries on into the next day", () => {
+  const night = [call("A", { std: "23:50" }), call("B", { sta: "00:10", std: "00:12" }), call("C", { sta: "00:30" })];
+  const points = radarPoints(radarTimeline(night, YMD), at("00:00", "2026-12-11"), place);
+  assert.equal(points[1][0], at("00:10", "2026-12-11") / 1000);
+});
+
+test("cancelled calls and unplaced points are skipped", () => {
+  const calls = [journey[0], call("ZZ", { wtp: "10:04" }), { ...journey[1], cancelled: 1 }, journey[2]];
+  const points = radarPoints(radarTimeline(calls, YMD), at("10:05"), place);
+  assert.deepEqual(points.map((p) => p[1]), [53, 55]);
+});
+
+test("a journey's start and end are found from clocks in any order", () => {
+  assert.deepEqual(clockSpan([700, 600, 650]), [600, 700]);
+  assert.deepEqual(clockSpan([10, 1430, 30]), [1430, 1470]);
+});
+
+test("only journeys stored out of order need sorting", () => {
+  assert.equal(inOrder([call("A", { std: "23:50" }), call("B", { sta: "00:10" })]), true);
+  assert.equal(inOrder([call("A", { std: "10:00" }), call("B", { sta: "09:50" })]), false);
+});
+
+test("replacement buses and ferries are left out", () => {
+  assert.equal(isTrain({ category: "OO", headcode: "2E68" }), true);
+  assert.equal(isTrain({ category: "BS", headcode: "0B00" }), false);
+  assert.equal(isTrain({ category: null, headcode: "0S00" }), false);
+});

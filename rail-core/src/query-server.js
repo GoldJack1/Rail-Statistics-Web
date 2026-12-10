@@ -33,6 +33,8 @@ import { routePool } from "./route-pool.js";
 import { railMiles } from "./service-miles.js";
 import { serveDrawing } from "./drawings-route.js";
 import { drawingsForTrain } from "./drawings-index.js";
+import { buildRadar } from "./radar.js";
+import { MAX_LEGS, radarLegs } from "./radar-legs.js";
 import {
   associationsForRid,
   combinedDestinationName,
@@ -237,7 +239,8 @@ const serviceSnap = new Map();
 const serviceInflight = new Map();
 /** Long enough that the 10s departure poll is served from memory. */
 const LIVE_SNAP_FRESH_MS = 12_000;
-const LIVE_SNAP_STALE_MS = 20_000;
+/** An older answer than this is not shown while a new one is built. */
+const LIVE_SNAP_STALE_MS = 45_000;
 const HIST_SNAP_MS = 3_600_000;
 
 function snapWindow(past) {
@@ -294,6 +297,17 @@ function coalesceSnap(inflight, map, key, compute, field) {
     .finally(() => inflight.delete(key));
   inflight.set(key, pending);
   return pending;
+}
+
+/** The radar is the same for everyone, so one build serves each ten seconds. */
+let radarSnap = { at: 0, body: null };
+function radar() {
+  const now = Date.now();
+  if (!radarSnap.body || now - radarSnap.at > 10_000) {
+    radarSnap = { at: now, body: buildRadar({ openDay, catalog, ymd: operatingDayYmd(), now, name: tidyStationName, operatorName: tocDisplayName }) };
+  }
+  // `now` is this answer's own time, for clients to set their clocks by.
+  return { ...radarSnap.body, now: Math.round(now / 1000) };
 }
 
 function queryCacheControl(past) {
@@ -1045,8 +1059,9 @@ async function computeServiceDetail(ymd, rid, atRaw, hop = 0) {
         line: c.line,
       })),
       locate,
-      // Drawn off this thread. A line not ready quickly leaves the miles as they are for this visit.
-      { toc: svc.toc, draw: (body) => routePool.draw(body, { withinMs: 3000 }) },
+      // Drawn off this thread, and not worth holding the train up for: a line still being drawn leaves the miles as
+      // they are until the next refresh. A past day is remembered for an hour, so it waits for them.
+      { toc: svc.toc, draw: (body) => routePool.draw(body, { withinMs: ymd < operatingDayYmd() ? 3000 : 250 }) },
     );
     if (miles) calls = calls.map((c, i) => ({ ...c, leg_m: miles[i].leg_m, cum_m: miles[i].cum_m }));
   } catch (error) {
@@ -1480,6 +1495,10 @@ const server = createServer(async (req, res) => {
       });
       return;
     }
+    if (url.pathname === "/api/radar" && req.method === "GET") {
+      json(res, 200, radar(), { "cache-control": "no-store" });
+      return;
+    }
     const trustTrain = url.pathname.match(/^\/api\/trust\/([^/]+)$/i);
     if (trustTrain) {
       const date = url.searchParams.get("date");
@@ -1503,6 +1522,15 @@ const server = createServer(async (req, res) => {
           return { ...e, json: parsed };
         });
       json(res, 200, { trainId, date: ymd, events });
+      return;
+    }
+    if (url.pathname === "/api/radar/legs" && req.method === "POST") {
+      const legs = (await readJson(req, 256_000))?.legs;
+      if (!Array.isArray(legs) || legs.length > MAX_LEGS) {
+        json(res, 400, { error: `legs must be up to ${MAX_LEGS} [lat, lng, lat, lng] rows` });
+        return;
+      }
+      json(res, 200, { legs: radarLegs.lookup(legs) }, { "cache-control": "no-store" });
       return;
     }
     if (url.pathname === "/api/rs-rail-route" && req.method === "POST") {
