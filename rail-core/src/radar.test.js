@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clockSpan, inOrder, isTrain, radarPoints, radarTimeline, retime, topSpeed } from "./radar.js";
+import { clockSpan, hold, inOrder, isTrain, radarPoints, radarTimeline, retime, topSpeed } from "./radar.js";
 import { londonInstant } from "./calendar-day.js";
 
 const YMD = "2026-12-10";
@@ -82,4 +82,36 @@ test("a formation is as fast as its slowest vehicle", () => {
   assert.equal(topSpeed('{"v":[{"maximumSpeedMph":125},{"maximumSpeedMph":100,"restrictiveMaximumSpeedMph":50}]}'), 100);
   assert.equal(topSpeed('{"v":[{"maximumSpeedMph":null}]}'), null);
   assert.equal(topSpeed(null), null);
+});
+
+const dwelling = [
+  call("A", { std: "10:00", atd: "10:00" }),
+  call("B", { sta: "10:10", std: "10:11", ata: "10:10" }),
+  call("C", { sta: "10:30" }),
+];
+
+test("a train reported in and not out stays at the station past its departure time", () => {
+  const timeline = radarTimeline(dwelling, YMD);
+  const now = at("10:13");
+  hold(timeline, now);
+  assert.equal(timeline[1].depart, now + 60_000);
+  const points = radarPoints(timeline, now, place);
+  assert.deepEqual(points.slice(0, 2).map((p) => p[1]), [54, 54]);
+  // The run to the next call takes as long as it did.
+  assert.equal(timeline[2].arrive - timeline[1].depart, at("10:30") - at("10:11"));
+});
+
+test("no holding once it is reported out, or long after a missed report", () => {
+  const gone = radarTimeline([dwelling[0], { ...dwelling[1], atd: "10:11" }, dwelling[2]], YMD);
+  hold(gone, at("10:13"));
+  assert.equal(gone[1].depart, at("10:11"));
+  const missed = radarTimeline(dwelling, YMD);
+  hold(missed, at("10:40"));
+  assert.equal(missed[1].depart, at("10:11"));
+});
+
+test("signalling does not move an arrival that has been reported", () => {
+  const timeline = radarTimeline(dwelling, YMD);
+  retime(timeline, 1, at("10:14"));
+  assert.equal(timeline[1].arrive, at("10:10"));
 });

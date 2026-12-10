@@ -123,9 +123,41 @@ export function radarTimeline(calls, ymd) {
     arrive = Math.max(arrive, floor);
     depart = Math.max(depart, arrive);
     floor = depart;
-    out.push({ tiploc: String(c.tiploc || "").toUpperCase(), arrive, depart, reported: Boolean(c.ata || c.atd || c.atp), delay: behind, stop: !Number(c.is_passing) });
+    out.push({
+      tiploc: String(c.tiploc || "").toUpperCase(),
+      arrive,
+      depart,
+      reported: Boolean(c.ata || c.atd || c.atp),
+      // In at a station and not yet reported out of it.
+      waiting: Boolean(c.ata && !c.atd && !c.atp) && !Number(c.is_passing),
+      delay: behind,
+      stop: !Number(c.is_passing),
+    });
   }
   return out;
+}
+
+/** How far ahead of the clock a waiting train is held: longer than an answer is reused and the apps then wait. */
+const HOLD_MS = 60_000;
+/** After this long without a departure report, it was most likely missed. */
+const HOLD_LIMIT_MS = 15 * 60_000;
+
+/**
+ * Keeps a train at the station it was last reported arriving at until it is reported leaving,
+ * whatever it was forecast to do. The later times move on with it.
+ */
+export function hold(timeline, now) {
+  const index = timeline.findLastIndex((t) => t.reported);
+  const call = timeline[index];
+  // The first call has not been left, so holding there would only take the train off the map.
+  if (index < 1 || !call.waiting || now - call.arrive > HOLD_LIMIT_MS) return;
+  const shift = now + HOLD_MS - call.depart;
+  if (shift <= 0) return;
+  call.depart += shift;
+  for (let i = index + 1; i < timeline.length; i++) {
+    timeline[i].arrive += shift;
+    timeline[i].depart += shift;
+  }
 }
 
 /**
@@ -162,6 +194,8 @@ export function radarPoints(timeline, now, place) {
  */
 export function retime(timeline, index, eta) {
   const target = timeline[index];
+  // Already reported there, which beats an estimate of when it will be.
+  if (target.reported) return;
   const left = target.depart;
   const before = timeline[index - 1];
   if (before && before.depart >= eta) before.depart = Math.max(before.arrive, eta - 30_000);
@@ -276,6 +310,7 @@ export function buildRadar({ openDay, catalog, ymd, now = Date.now(), name = (v)
       // The signalling has this train to the second: use how long it usually takes from the berth it is in.
       const signal = berths?.predict(db, service.headcode, timeline, now);
       if (signal) retime(timeline, signal.index, signal.eta);
+      hold(timeline, now);
       const points = radarPoints(timeline, now, place);
       if (!points) {
         const arrived = timeline[timeline.length - 1]?.arrive;
