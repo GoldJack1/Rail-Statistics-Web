@@ -114,8 +114,13 @@ export function radarTimeline(calls, ymd) {
       return at == null ? null : at + late;
     };
     const live = (clock) => (clock ? read(clock) : null);
-    let arrive = live(c.ata) ?? live(c.eta) ?? booked(c.wta || c.sta);
-    let depart = live(c.atd) ?? live(c.atp) ?? live(c.etd) ?? live(c.etp) ?? booked(c.wtd || c.wtp || c.std);
+    // A reported time to the minute happened some time in that minute, so its middle is the best guess.
+    const seen = (clock) => {
+      const at = live(clock);
+      return at == null || /^\d{1,2}:\d{2}:\d{2}/.test(String(clock)) ? at : at + 30_000;
+    };
+    let arrive = seen(c.ata) ?? live(c.eta) ?? booked(c.wta || c.sta);
+    let depart = seen(c.atd) ?? seen(c.atp) ?? live(c.etd) ?? live(c.etp) ?? booked(c.wtd || c.wtp || c.std);
     if (arrive == null) arrive = depart;
     if (depart == null) depart = arrive;
     if (arrive == null) continue;
@@ -130,6 +135,7 @@ export function radarTimeline(calls, ymd) {
       reported: Boolean(c.ata || c.atd || c.atp),
       // In at a station and not yet reported out of it.
       waiting: Boolean(c.ata && !c.atd && !c.atp) && !Number(c.is_passing),
+      departed: Boolean(c.atd || c.atp),
       delay: behind,
       stop: !Number(c.is_passing),
     });
@@ -153,6 +159,38 @@ export function hold(timeline, now) {
   if (index < 1 || !call.waiting || now - call.arrive > HOLD_LIMIT_MS) return;
   const shift = now + HOLD_MS - call.depart;
   if (shift <= 0) return;
+  call.depart += shift;
+  for (let i = index + 1; i < timeline.length; i++) {
+    timeline[i].arrive += shift;
+    timeline[i].depart += shift;
+  }
+}
+
+/**
+ * Where trains were last held at a station: rid -> { tiploc, shown }. A departure is reported some
+ * seconds after the train leaves, and drawing it from its true time snaps it ahead along the line.
+ * A train that was being held is instead set off from the moment its departure is first seen.
+ */
+const held = new Map();
+
+export function release(timeline, now, rid, memory = held) {
+  const index = timeline.findLastIndex((t) => t.reported);
+  const call = timeline[index];
+  if (!call) return memory.delete(rid);
+  const state = memory.get(rid);
+  if (call.waiting) {
+    if (index >= 1) memory.set(rid, { tiploc: call.tiploc, shown: null });
+    return;
+  }
+  if (!state || state.tiploc !== call.tiploc) {
+    memory.delete(rid);
+    return;
+  }
+  if (!call.departed) return;
+  state.shown ??= now;
+  const shift = state.shown - call.depart;
+  if (shift <= 0) return;
+  // The run to the next call takes as long as it was booked to.
   call.depart += shift;
   for (let i = index + 1; i < timeline.length; i++) {
     timeline[i].arrive += shift;
@@ -309,10 +347,12 @@ export function buildRadar({ openDay, catalog, ymd, now = Date.now(), name = (v)
       const timeline = radarTimeline(inOrder(calls) ? calls : sortCallsByWttTime(calls), day);
       // The signalling has this train to the second: use how long it usually takes from the berth it is in.
       const signal = berths?.predict(db, service.headcode, timeline, now);
+      release(timeline, now, rid);
       if (signal) retime(timeline, signal.index, signal.eta);
       hold(timeline, now);
       const points = radarPoints(timeline, now, place);
       if (!points) {
+        held.delete(rid);
         const arrived = timeline[timeline.length - 1]?.arrive;
         if (arrived != null && arrived < now - EARLY_MS) done.add(rid);
         continue;
